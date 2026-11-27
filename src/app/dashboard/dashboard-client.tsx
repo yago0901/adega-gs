@@ -622,6 +622,13 @@ export function DashboardClient({
                 {item.label}
               </Link>
             ))}
+          <Link
+            href="/dashboard/settings"
+            className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-3 text-sm font-medium text-slate-700 transition hover:border-emerald-400 hover:bg-emerald-50"
+          >
+            <span className="text-lg">⚙</span>
+            Preferências
+          </Link>
         </div>
       </section>
     </div>

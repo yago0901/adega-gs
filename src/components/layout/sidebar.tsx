@@ -58,10 +58,25 @@ export function Sidebar({ menu }: SidebarProps) {
         })}
       </nav>
 
-      <div className="border-t border-slate-200 p-4">
-        <p className="text-xs text-slate-400">Sistema</p>
-        <p className="mt-1 text-sm font-medium">Adega GS</p>
-        <p className="text-xs text-slate-500">Operação e gestão</p>
+      <div className="space-y-3 border-t border-slate-200 p-4">
+        <Link
+          href="/dashboard/settings"
+          className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium transition ${
+            pathname === "/dashboard/settings" ||
+            pathname.startsWith("/dashboard/settings/")
+              ? "bg-emerald-50 text-emerald-700"
+              : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <span className="w-5 text-center text-lg">⚙</span>
+          Preferências
+        </Link>
+
+        <div>
+          <p className="text-xs text-slate-400">Sistema</p>
+          <p className="mt-1 text-sm font-medium">Adega GS</p>
+          <p className="text-xs text-slate-500">Operação e gestão</p>
+        </div>
       </div>
     </aside>
   );
