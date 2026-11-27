@@ -14,11 +14,43 @@ type ProductOption = {
   name: string;
 };
 
+type CompositionOptionInitial = {
+  stockItemId: string;
+  quantity: number | string;
+};
+
+type CompositionGroupInitial = {
+  name: string;
+  required: boolean;
+  options: CompositionOptionInitial[];
+};
+
+type ComboItemInitial = {
+  componentProductId: string;
+  quantity: number | string;
+};
+
+type ProductTypeFieldsInitial = {
+  type?: string;
+  packagingMode?: string;
+  unit?: "UNIT" | "ML" | "GRAM";
+  packagingName?: string;
+  packagingConversionFactor?: string;
+  minStock?: string;
+  packagingParentProductId?: string;
+  packagingParentQuantity?: string;
+  packagingChildProductId?: string;
+  packagingChildQuantity?: string;
+  compositionGroups?: CompositionGroupInitial[];
+  comboItems?: ComboItemInitial[];
+};
+
 type Props = {
   stockItems: StockItemOption[];
   products: ProductOption[];
   packagingChildProducts: ProductOption[];
   packagingParentProducts: ProductOption[];
+  initial?: ProductTypeFieldsInitial;
 };
 
 type CompositionOptionState = {
@@ -34,46 +66,119 @@ type CompositionGroupState = {
   options: CompositionOptionState[];
 };
 
+type ComboRowState = {
+  id: number;
+  componentProductId: string;
+  quantity: string;
+};
+
 const unitLabels = {
   UNIT: "Unidade",
   ML: "Mililitros (ml)",
   GRAM: "Gramas (g)",
 };
 
+function buildInitialCompositionGroups(
+  groups?: CompositionGroupInitial[],
+): CompositionGroupState[] {
+  if (!groups || groups.length === 0) {
+    return [
+      {
+        id: 0,
+        name: "Base",
+        required: true,
+        options: [{ id: 0, stockItemId: "", quantity: "" }],
+      },
+    ];
+  }
+
+  return groups.map((group, groupIndex) => ({
+    id: groupIndex,
+    name: group.name,
+    required: group.required,
+    options:
+      group.options.length > 0
+        ? group.options.map((option, optionIndex) => ({
+            id: groupIndex * 1000 + optionIndex,
+            stockItemId: option.stockItemId,
+            quantity: String(option.quantity ?? ""),
+          }))
+        : [{ id: groupIndex * 1000, stockItemId: "", quantity: "" }],
+  }));
+}
+
+function buildInitialComboRows(items?: ComboItemInitial[]): ComboRowState[] {
+  if (!items || items.length === 0) {
+    return [{ id: 0, componentProductId: "", quantity: "1" }];
+  }
+
+  return items.map((item, index) => ({
+    id: index,
+    componentProductId: item.componentProductId,
+    quantity: String(item.quantity ?? "1"),
+  }));
+}
+
 export function ProductTypeFields({
   stockItems,
   products,
   packagingChildProducts,
   packagingParentProducts,
+  initial,
 }: Props) {
-  const [type, setType] = useState("STANDARD");
-  const [packagingMode, setPackagingMode] = useState("NONE");
-  const [unit, setUnit] = useState<"UNIT" | "ML" | "GRAM">("UNIT");
+  const [type, setType] = useState(initial?.type ?? "STANDARD");
+  const [packagingMode, setPackagingMode] = useState(
+    initial?.packagingMode ?? "NONE",
+  );
+  const [unit, setUnit] = useState<"UNIT" | "ML" | "GRAM">(
+    initial?.unit ?? "UNIT",
+  );
 
-  const [comboRows, setComboRows] = useState([0]);
-  const [nextId, setNextId] = useState(1);
+  const [comboRows, setComboRows] = useState<ComboRowState[]>(() =>
+    buildInitialComboRows(initial?.comboItems),
+  );
+  const [nextId, setNextId] = useState(1000);
 
-  const [packagingParentProductId, setPackagingParentProductId] = useState("");
-  const [packagingParentQuantity, setPackagingParentQuantity] = useState("");
-  const [packagingChildProductId, setPackagingChildProductId] = useState("");
+  const [packagingParentProductId, setPackagingParentProductId] = useState(
+    initial?.packagingParentProductId ?? "",
+  );
+  const [packagingParentQuantity, setPackagingParentQuantity] = useState(
+    initial?.packagingParentQuantity ?? "",
+  );
+  const [packagingChildProductId, setPackagingChildProductId] = useState(
+    initial?.packagingChildProductId ?? "",
+  );
+  const [packagingChildQuantity, setPackagingChildQuantity] = useState(
+    initial?.packagingChildQuantity ?? "",
+  );
 
   const [compositionGroups, setCompositionGroups] = useState<
     CompositionGroupState[]
-  >([
-    {
-      id: 0,
-      name: "Base",
-      required: true,
-      options: [{ id: 0, stockItemId: "", quantity: "" }],
-    },
-  ]);
+  >(() => buildInitialCompositionGroups(initial?.compositionGroups));
 
   function addComboRow() {
-    setComboRows((rows) => [...rows, Math.max(...rows) + 1]);
+    const id = nextId;
+    setNextId((current) => current + 1);
+    setComboRows((rows) => [
+      ...rows,
+      { id, componentProductId: "", quantity: "1" },
+    ]);
   }
 
-  function removeComboRow(index: number) {
-    setComboRows((rows) => rows.filter((row) => row !== index));
+  function removeComboRow(rowId: number) {
+    setComboRows((rows) => rows.filter((row) => row.id !== rowId));
+  }
+
+  function updateComboRow(
+    rowId: number,
+    field: "componentProductId" | "quantity",
+    value: string,
+  ) {
+    setComboRows((rows) =>
+      rows.map((row) =>
+        row.id === rowId ? { ...row, [field]: value } : row,
+      ),
+    );
   }
 
   function changePackagingMode(value: string) {
@@ -294,6 +399,7 @@ export function ProductTypeFields({
                   <input
                     name="packagingName"
                     required
+                    defaultValue={initial?.packagingName ?? ""}
                     placeholder="Ex.: Garrafa 1L"
                     className="mt-2 w-full rounded-lg border border-slate-300 p-3"
                   />
@@ -307,6 +413,7 @@ export function ProductTypeFields({
                     min="1"
                     step="1"
                     required
+                    defaultValue={initial?.packagingConversionFactor ?? ""}
                     placeholder="Ex.: 1000"
                     className="mt-2 w-full rounded-lg border border-slate-300 p-3"
                   />
@@ -420,6 +527,10 @@ export function ProductTypeFields({
                       min="1"
                       step="1"
                       required
+                      value={packagingChildQuantity}
+                      onChange={(event) =>
+                        setPackagingChildQuantity(event.target.value)
+                      }
                       placeholder="Ex.: 20"
                       className="mt-2 w-full rounded-lg border border-slate-300 p-3"
                     />
@@ -459,7 +570,7 @@ export function ProductTypeFields({
                   type="number"
                   min="0"
                   step="1"
-                  defaultValue="0"
+                  defaultValue={initial?.minStock ?? "0"}
                   className="mt-2 w-full rounded-lg border border-slate-300 p-3"
                 />
               </label>
@@ -480,7 +591,7 @@ export function ProductTypeFields({
                 />
               </label>
 
-              {packagingMode === "SELF" && (
+              {packagingMode === "SELF" ? (
                 <label className="text-sm font-medium sm:col-span-2">
                   Quantidade já aberta ({unitLabels[unit]})
                   <input
@@ -492,6 +603,8 @@ export function ProductTypeFields({
                     className="mt-2 w-full rounded-lg border border-slate-300 p-3"
                   />
                 </label>
+              ) : (
+                <input type="hidden" name="initialOpenQuantity" value="0" />
               )}
             </div>
 
@@ -685,7 +798,7 @@ export function ProductTypeFields({
           <div className="space-y-3">
             {comboRows.map((row) => (
               <div
-                key={row}
+                key={row.id}
                 className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-[1fr_130px_auto]"
               >
                 <label className="text-sm font-medium">
@@ -693,7 +806,14 @@ export function ProductTypeFields({
                   <select
                     name="comboProductId"
                     required
-                    defaultValue=""
+                    value={row.componentProductId}
+                    onChange={(event) =>
+                      updateComboRow(
+                        row.id,
+                        "componentProductId",
+                        event.target.value,
+                      )
+                    }
                     className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3"
                   >
                     <option value="" disabled>
@@ -716,14 +836,17 @@ export function ProductTypeFields({
                     min="1"
                     step="1"
                     required
-                    defaultValue="1"
+                    value={row.quantity}
+                    onChange={(event) =>
+                      updateComboRow(row.id, "quantity", event.target.value)
+                    }
                     className="mt-2 w-full rounded-lg border border-slate-300 p-3"
                   />
                 </label>
 
                 <button
                   type="button"
-                  onClick={() => removeComboRow(row)}
+                  onClick={() => removeComboRow(row.id)}
                   disabled={comboRows.length === 1}
                   className="self-end rounded-lg border border-red-200 px-3 py-3 text-sm text-red-600 disabled:opacity-40"
                 >

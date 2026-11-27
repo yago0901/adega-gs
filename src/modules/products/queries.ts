@@ -39,7 +39,6 @@ export async function listStandardSupplyProductsWithPackagingMeta() {
   return prisma.product.findMany({
     where: {
       active: true,
-      isDraft: false,
       type: { in: ["STANDARD", "SUPPLY"] },
       stockItemId: { not: null },
     },
@@ -155,7 +154,6 @@ export async function listStandardSupplyProductsForCombo() {
   return prisma.product.findMany({
     where: {
       active: true,
-      isDraft: false,
       type: { in: ["STANDARD", "SUPPLY"] },
       stockItemId: { not: null },
     },
@@ -191,7 +189,7 @@ export async function getEditProductPageData(id: string) {
     getProductByIdForEdit(id),
     listCategoriesByName(),
     listActiveStockItemsForProductForm(),
-    listStandardSupplyProductsForCombo(),
+    listStandardSupplyProductsWithPackagingMeta(),
   ]);
 
   return {

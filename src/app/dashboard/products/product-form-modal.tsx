@@ -11,8 +11,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { EditPackagingFields } from "./[id]/edit/edit-packaging-fields";
-import { EditProductFields } from "./[id]/edit/edit-product-fields";
 import { ProductTypeFields } from "./new/product-type-fields";
 import {
   approveAndSaveDraftProduct,
@@ -35,13 +33,6 @@ type ProductFormModalProps = {
   onOpenChange: (open: boolean) => void;
   mode?: "default" | "approval";
   onProductIdChange?: (id: string | null) => void;
-};
-
-const typeLabels: Record<string, string> = {
-  STANDARD: "Produto comum",
-  SUPPLY: "Descartável / insumo",
-  FRACTIONAL: "Dose",
-  COMBO: "Combo",
 };
 
 export function ProductFormModal({
@@ -164,7 +155,7 @@ export function ProductFormModal({
   }
 
   function handleCreateCategory() {
-    if (!categoryName.trim() || !newData) {
+    if (!categoryName.trim()) {
       return;
     }
 
@@ -172,14 +163,25 @@ export function ProductFormModal({
       const payload = new FormData();
       payload.set("name", categoryName.trim());
       await createCategory(payload);
-      const refreshed = await getProductFormDataAction();
-      setNewData(refreshed);
+
+      if (productId) {
+        const refreshed = await getProductEditDataAction(productId);
+        if (!("error" in refreshed && refreshed.error)) {
+          setEditData(refreshed);
+          setFormKey((current) => current + 1);
+        }
+      } else {
+        const refreshed = await getProductFormDataAction();
+        setNewData(refreshed);
+      }
+
       setCategoryName("");
     });
   }
 
   const isEdit = Boolean(productId);
   const product = editData?.product;
+  const formOptions = editData ?? newData;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -205,9 +207,9 @@ export function ProductFormModal({
           <p className="py-8 text-center text-sm text-muted-foreground">
             Carregando formulário...
           </p>
-        ) : error && !product && !newData ? (
+        ) : error && !formOptions ? (
           <p className="py-4 text-sm text-destructive">{error}</p>
-        ) : (
+        ) : formOptions ? (
           <form
             ref={formRef}
             key={formKey}
@@ -217,279 +219,149 @@ export function ProductFormModal({
               handleSubmit();
             }}
           >
-            {!isEdit && newData ? (
-              <>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="text-sm font-medium">
-                    Código (opcional)
-                    <input
-                      name="code"
-                      className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                      placeholder="Gerado automaticamente se vazio"
-                    />
-                  </label>
-
-                  <label className="text-sm font-medium">
-                    Código de barras
-                    <input
-                      name="barcode"
-                      className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                      placeholder="EAN"
-                    />
-                  </label>
-
-                  <label className="text-sm font-medium sm:col-span-2">
-                    Nome *
-                    <input
-                      name="name"
-                      required
-                      className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                      placeholder="Ex.: Whisky 1L, Skol Lata ou Skol Fardo"
-                    />
-                  </label>
-
-                  <label className="text-sm font-medium sm:col-span-2">
-                    Descrição
-                    <textarea
-                      name="description"
-                      rows={2}
-                      className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                    />
-                  </label>
-
-                  <div className="sm:col-span-2">
-                    <ProductImageField />
-                  </div>
-
-                  <label className="text-sm font-medium sm:col-span-2">
-                    Categoria *
-                    <select
-                      name="categoryId"
-                      required
-                      defaultValue=""
-                      className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3"
-                    >
-                      <option value="" disabled>
-                        Selecione uma categoria
-                      </option>
-                      {newData.categories.map((category) => (
-                        <option key={category.id} value={category.id}>
-                          {category.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <ProductTypeFields
-                  stockItems={newData.stockItems}
-                  products={newData.comboProducts}
-                  packagingChildProducts={newData.packagingChildProducts}
-                  packagingParentProducts={newData.packagingParentProducts}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="text-sm font-medium">
+                Código (opcional)
+                <input
+                  name="code"
+                  defaultValue={product?.code ?? ""}
+                  className="mt-2 w-full rounded-lg border border-slate-300 p-3"
+                  placeholder="Gerado automaticamente se vazio"
                 />
+              </label>
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="text-sm font-medium">
-                    Preço de venda (R$) *
-                    <input
-                      name="salePrice"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      required
-                      className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                    />
-                  </label>
-
-                  <label className="text-sm font-medium">
-                    Custo de compra (R$)
-                    <input
-                      name="purchaseCost"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      defaultValue="0"
-                      className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                    />
-                  </label>
-                </div>
-
-                <div>
-                  <p className="text-sm font-medium">Nova categoria</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <input
-                      value={categoryName}
-                      onChange={(event) => setCategoryName(event.target.value)}
-                      placeholder="Nome da nova categoria"
-                      className="min-w-0 flex-1 rounded-lg border border-slate-300 p-3"
-                    />
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={isCreatingCategory || !categoryName.trim()}
-                      onClick={handleCreateCategory}
-                    >
-                      {isCreatingCategory ? "Criando..." : "Criar categoria"}
-                    </Button>
-                  </div>
-                </div>
-              </>
-            ) : null}
-
-            {isEdit && editData && product ? (
-              <>
-                <div>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <label className="text-sm font-medium">
-                      Código *
-                      <input
-                        name="code"
-                        required
-                        defaultValue={product.code}
-                        className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                      />
-                    </label>
-
-                    <label className="text-sm font-medium">
-                      Código de barras
-                      <input
-                        name="barcode"
-                        defaultValue={product.barcode}
-                        className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                      />
-                    </label>
-
-                    <label className="text-sm font-medium sm:col-span-2">
-                      Nome *
-                      <input
-                        name="name"
-                        required
-                        defaultValue={product.name}
-                        className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                      />
-                    </label>
-
-                    <label className="text-sm font-medium sm:col-span-2">
-                      Descrição
-                      <textarea
-                        name="description"
-                        defaultValue={product.description}
-                        rows={2}
-                        className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                      />
-                    </label>
-
-                    <div className="sm:col-span-2">
-                      <ProductImageField initialUrl={product.imageUrl || null} />
-                    </div>
-
-                    <label className="text-sm font-medium sm:col-span-2">
-                      Categoria *
-                      <select
-                        name="categoryId"
-                        defaultValue={product.categoryId}
-                        required
-                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3"
-                      >
-                        {editData.categories.map((category) => (
-                          <option key={category.id} value={category.id}>
-                            {category.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <p className="text-sm font-medium">Tipo de produto</p>
-                    <p className="mt-2 rounded-lg bg-slate-100 p-3 text-sm">
-                      {typeLabels[product.type] ?? product.type}
-                    </p>
-                    <input type="hidden" name="type" value={product.type} />
-                  </div>
-
-                  {product.hasStockItem ? (
-                    <div>
-                      <p className="text-sm font-medium">Unidade de controle</p>
-                      <p className="mt-2 rounded-lg bg-slate-100 p-3 text-sm">
-                        {product.unit === "UNIT"
-                          ? "Unidade"
-                          : product.unit === "ML"
-                            ? "Mililitros (ml)"
-                            : "Gramas (g)"}
-                      </p>
-                      <input type="hidden" name="unit" value={product.unit} />
-                    </div>
-                  ) : null}
-                </div>
-
-                {(product.type === "STANDARD" || product.type === "SUPPLY") && (
-                  <EditPackagingFields
-                    isSelfPackaging={product.isSelfPackaging}
-                    products={editData.packagingProducts}
-                    initialParentProductId={product.packagingParentProductId}
-                    initialParentQuantity={product.packagingParentQuantity}
-                    initialChildProductId={product.packagingChildProductId}
-                    initialChildQuantity={product.packagingChildQuantity}
-                  />
-                )}
-
-                {product.hasStockItem ? (
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <label className="text-sm font-medium">
-                      Estoque mínimo
-                      <input
-                        name="minStock"
-                        type="number"
-                        min="0"
-                        step="0.001"
-                        defaultValue={product.minStock}
-                        className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                      />
-                    </label>
-
-                    <label className="text-sm font-medium">
-                      Custo de compra (R$)
-                      <input
-                        name="purchaseCost"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        defaultValue={product.purchaseCost}
-                        className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                      />
-                    </label>
-                  </div>
-                ) : null}
-
-                <EditProductFields
-                  type={product.type}
-                  stockItems={editData.stockItems}
-                  products={editData.comboProducts}
-                  initialCompositionGroups={editData.initialCompositionGroups}
-                  initialComboItems={editData.initialComboItems}
+              <label className="text-sm font-medium">
+                Código de barras
+                <input
+                  name="barcode"
+                  defaultValue={product?.barcode ?? ""}
+                  className="mt-2 w-full rounded-lg border border-slate-300 p-3"
+                  placeholder="EAN"
                 />
+              </label>
 
-                <label className="block text-sm font-medium">
-                  Preço de venda (R$) *
-                  <input
-                    name="salePrice"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    required
-                    defaultValue={product.salePrice}
-                    className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                  />
-                </label>
-              </>
-            ) : null}
+              <label className="text-sm font-medium sm:col-span-2">
+                Nome *
+                <input
+                  name="name"
+                  required
+                  defaultValue={product?.name ?? ""}
+                  className="mt-2 w-full rounded-lg border border-slate-300 p-3"
+                  placeholder="Ex.: Whisky 1L, Skol Lata ou Skol Fardo"
+                />
+              </label>
+
+              <label className="text-sm font-medium sm:col-span-2">
+                Descrição
+                <textarea
+                  name="description"
+                  rows={2}
+                  defaultValue={product?.description ?? ""}
+                  className="mt-2 w-full rounded-lg border border-slate-300 p-3"
+                />
+              </label>
+
+              <div className="sm:col-span-2">
+                <ProductImageField initialUrl={product?.imageUrl || null} />
+              </div>
+
+              <label className="text-sm font-medium sm:col-span-2">
+                Categoria *
+                <select
+                  name="categoryId"
+                  required
+                  defaultValue={product?.categoryId ?? ""}
+                  className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3"
+                >
+                  <option value="" disabled>
+                    Selecione uma categoria
+                  </option>
+                  {formOptions.categories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <ProductTypeFields
+              stockItems={formOptions.stockItems}
+              products={formOptions.comboProducts}
+              packagingChildProducts={formOptions.packagingChildProducts}
+              packagingParentProducts={formOptions.packagingParentProducts}
+              initial={
+                product
+                  ? {
+                      type: product.type,
+                      packagingMode: product.packagingMode,
+                      unit: product.unit as "UNIT" | "ML" | "GRAM",
+                      packagingName: product.packagingName,
+                      packagingConversionFactor:
+                        product.packagingConversionFactor,
+                      minStock: product.minStock,
+                      packagingParentProductId:
+                        product.packagingParentProductId,
+                      packagingParentQuantity: product.packagingParentQuantity,
+                      packagingChildProductId: product.packagingChildProductId,
+                      packagingChildQuantity: product.packagingChildQuantity,
+                      compositionGroups: editData?.initialCompositionGroups,
+                      comboItems: editData?.initialComboItems,
+                    }
+                  : undefined
+              }
+            />
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="text-sm font-medium">
+                Preço de venda (R$) *
+                <input
+                  name="salePrice"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  defaultValue={product?.salePrice ?? ""}
+                  className="mt-2 w-full rounded-lg border border-slate-300 p-3"
+                />
+              </label>
+
+              <label className="text-sm font-medium">
+                Custo de compra (R$)
+                <input
+                  name="purchaseCost"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  defaultValue={product?.purchaseCost ?? "0"}
+                  className="mt-2 w-full rounded-lg border border-slate-300 p-3"
+                />
+              </label>
+            </div>
+
+            <div>
+              <p className="text-sm font-medium">Nova categoria</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <input
+                  value={categoryName}
+                  onChange={(event) => setCategoryName(event.target.value)}
+                  placeholder="Nome da nova categoria"
+                  className="min-w-0 flex-1 rounded-lg border border-slate-300 p-3"
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={isCreatingCategory || !categoryName.trim()}
+                  onClick={handleCreateCategory}
+                >
+                  {isCreatingCategory ? "Criando..." : "Criar categoria"}
+                </Button>
+              </div>
+            </div>
 
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
           </form>
-        )}
+        ) : null}
 
         <DialogFooter>
           <Button

@@ -181,20 +181,54 @@ export async function getProductEditDataAction(id: string) {
 
   const packagingParent = product.packagingParentProducts[0] ?? null;
 
-  const packagingProducts = Array.from(
+  const packagingMode = product.stockPackaging
+    ? "SELF"
+    : packagingParent || product.packagingChildProduct
+      ? "CHILD"
+      : "NONE";
+
+  const relatedPackagingProducts = [
+    ...(product.packagingChildProduct
+      ? [product.packagingChildProduct]
+      : []),
+    ...product.packagingParentProducts.map((parent) => ({
+      id: parent.id,
+      name: parent.name,
+    })),
+  ];
+
+  const productsForForm = Array.from(
     new Map(
-      [
-        ...products,
-        ...(product.packagingChildProduct
-          ? [product.packagingChildProduct]
-          : []),
-        ...product.packagingParentProducts.map((parent) => ({
-          id: parent.id,
-          name: parent.name,
-        })),
-      ].map((item) => [item.id, item]),
+      [...products, ...relatedPackagingProducts].map((item) => [
+        item.id,
+        item,
+      ]),
     ).values(),
-  );
+  ).filter((item) => item.id !== product.id);
+
+  const packagingChildProducts = productsForForm
+    .filter((item) => {
+      const meta = products.find((candidate) => candidate.id === item.id);
+      if (!meta) return true;
+      return (
+        meta.stockItem?.unit === "UNIT" &&
+        meta.stockPackagingId === null &&
+        meta.packagingParentProducts.length === 0
+      );
+    })
+    .map((item) => ({ id: item.id, name: item.name }));
+
+  const packagingParentProducts = productsForForm
+    .filter((item) => {
+      const meta = products.find((candidate) => candidate.id === item.id);
+      if (!meta) return true;
+      return (
+        meta.stockItem?.unit === "UNIT" &&
+        meta.stockPackagingId === null &&
+        meta.packagingChildProductId === null
+      );
+    })
+    .map((item) => ({ id: item.id, name: item.name }));
 
   return {
     product: {
@@ -208,7 +242,12 @@ export async function getProductEditDataAction(id: string) {
       type: product.type,
       salePrice: product.salePrice.toString(),
       unit: product.stockItem?.unit ?? "UNIT",
+      packagingMode,
       isSelfPackaging: Boolean(product.stockPackaging),
+      packagingName: product.stockPackaging?.name ?? "",
+      packagingConversionFactor: product.stockPackaging
+        ? String(product.stockPackaging.conversionFactor.toNumber())
+        : "",
       minStock: product.stockItem
         ? String(product.stockItem.minStock.toNumber() / conversionFactor)
         : "0",
@@ -228,12 +267,16 @@ export async function getProductEditDataAction(id: string) {
       name: category.name,
     })),
     stockItems,
-    comboProducts: products
-      .filter((item) => item.id !== product.id)
-      .map((item) => ({ id: item.id, name: item.name })),
-    packagingProducts: packagingProducts
-      .filter((item) => item.id !== product.id)
-      .map((item) => ({ id: item.id, name: item.name })),
+    comboProducts: productsForForm.map((item) => ({
+      id: item.id,
+      name: item.name,
+    })),
+    packagingChildProducts,
+    packagingParentProducts,
+    packagingProducts: productsForForm.map((item) => ({
+      id: item.id,
+      name: item.name,
+    })),
     initialCompositionGroups:
       product.composition?.groups.map((group) => ({
         name: group.name,

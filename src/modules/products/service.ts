@@ -825,8 +825,14 @@ export async function updateProduct(
   const type = getText(formData, "type");
 
   const packagingMode = getText(formData, "packagingMode") || "NONE";
+  const packagingName = getText(formData, "packagingName");
+  const packagingConversionFactor =
+    packagingMode === "SELF"
+      ? getOptionalNumber(formData, "packagingConversionFactor")
+      : null;
 
   const salePrice = getNumber(formData, "salePrice");
+  const purchaseCost = getNumber(formData, "purchaseCost");
 
   const packagingParentProductId =
     packagingMode === "CHILD"
@@ -847,6 +853,7 @@ export async function updateProduct(
     : null;
 
   const packagingFactors = [
+    packagingConversionFactor,
     packagingParentQuantity,
     packagingChildQuantity,
   ];
@@ -861,6 +868,14 @@ export async function updateProduct(
     throw new Error(
       "As quantidades de conversão das embalagens devem ser números inteiros maiores que zero.",
     );
+  }
+
+  if (packagingMode === "SELF") {
+    if (!packagingName || packagingConversionFactor === null) {
+      throw new Error(
+        "Informe o nome e a quantidade por embalagem.",
+      );
+    }
   }
 
   if (!code || !name || !categoryId) {
@@ -916,48 +931,66 @@ export async function updateProduct(
       throw new Error("Categoria não encontrada.");
     }
 
-    if (type !== currentProduct.type) {
-      throw new Error(
-        "Não é possível alterar o tipo de um produto já cadastrado.",
-      );
-    }
-
-    const isSelfPackaging = Boolean(currentProduct.stockPackaging);
-
     if (!["NONE", "SELF", "CHILD"].includes(packagingMode)) {
       throw new Error("Tipo de controle de embalagem inválido.");
     }
 
-    if (isSelfPackaging && packagingMode !== "SELF") {
-      throw new Error(
-        "Este produto possui embalagem própria e não pode mudar de configuração por aqui.",
-      );
+    const previousType = currentProduct.type;
+    const nextIsStocked = type === "STANDARD" || type === "SUPPLY";
+    const previousIsStocked =
+      previousType === "STANDARD" || previousType === "SUPPLY";
+
+    // Limpa estrutura antiga quando o tipo muda.
+    if (previousType === "FRACTIONAL" && type !== "FRACTIONAL") {
+      if (currentProduct.composition) {
+        await tx.compositionGroup.deleteMany({
+          where: { compositionId: currentProduct.composition.id },
+        });
+        await tx.productComposition.delete({
+          where: { id: currentProduct.composition.id },
+        });
+      }
     }
 
-    if (!isSelfPackaging && packagingMode === "SELF") {
-      throw new Error(
-        "Não é possível transformar um produto em embalagem própria por esta edição.",
-      );
+    if (previousType === "COMBO" && type !== "COMBO") {
+      await tx.comboItem.deleteMany({
+        where: { comboProductId: id },
+      });
+    }
+
+    if (previousIsStocked && !nextIsStocked) {
+      if (currentProduct.packagingParentProducts.length > 0) {
+        await tx.product.updateMany({
+          where: {
+            id: {
+              in: currentProduct.packagingParentProducts.map(
+                (parent) => parent.id,
+              ),
+            },
+            packagingChildProductId: id,
+          },
+          data: {
+            packagingChildProductId: null,
+            packagingChildQuantity: null,
+          },
+        });
+      }
+
+      await tx.product.update({
+        where: { id },
+        data: {
+          stockItemId: null,
+          stockPackagingId: null,
+          packagingChildProductId: null,
+          packagingChildQuantity: null,
+        },
+      });
     }
 
     if (packagingMode === "CHILD") {
-      if (
-        currentProduct.type !== "STANDARD" &&
-        currentProduct.type !== "SUPPLY"
-      ) {
+      if (!nextIsStocked) {
         throw new Error(
           "Somente produtos comuns podem ter relações de embalagem.",
-        );
-      }
-
-      if (
-        !currentProduct.stockItem ||
-        !currentProduct.stockItem.active ||
-        currentProduct.stockItem.unit !== "UNIT" ||
-        currentProduct.stockPackagingId
-      ) {
-        throw new Error(
-          "O produto precisa possuir estoque próprio ativo em unidades e não pode ter embalagem própria.",
         );
       }
 
@@ -1098,7 +1131,7 @@ export async function updateProduct(
       }
     }
 
-    if (currentProduct.type === "FRACTIONAL") {
+    if (type === "FRACTIONAL") {
       const compositionGroups = parseCompositionGroups(formData);
 
       const stockItemIds = [
@@ -1133,16 +1166,21 @@ export async function updateProduct(
         },
       }));
 
-      if (currentProduct.composition) {
+      const existingComposition = await tx.productComposition.findUnique({
+        where: { productId: id },
+        select: { id: true },
+      });
+
+      if (existingComposition) {
         await tx.compositionGroup.deleteMany({
           where: {
-            compositionId: currentProduct.composition.id,
+            compositionId: existingComposition.id,
           },
         });
 
         await tx.productComposition.update({
           where: {
-            id: currentProduct.composition.id,
+            id: existingComposition.id,
           },
           data: {
             groups: {
@@ -1162,33 +1200,7 @@ export async function updateProduct(
       }
     }
 
-    if (currentProduct.stockItem) {
-      const unit = getText(formData, "unit");
-      validateUnit(unit);
-
-      if (unit !== currentProduct.stockItem.unit) {
-        throw new Error(
-          "Não é possível alterar a unidade de um item que já possui controle de estoque.",
-        );
-      }
-
-      const minStock = getInteger(formData, "minStock");
-      const purchaseCost = getNumber(formData, "purchaseCost");
-
-      const conversionFactor =
-        currentProduct.stockPackaging?.conversionFactor.toNumber() ?? 1;
-
-      await tx.stockItem.update({
-        where: { id: currentProduct.stockItem.id },
-        data: {
-          name,
-          minStock: minStock * conversionFactor,
-          purchaseCost: purchaseCost / conversionFactor,
-        },
-      });
-    }
-
-    if (currentProduct.type === "COMBO") {
+    if (type === "COMBO") {
       const comboIds = getRepeatedTexts(
         formData,
         "comboProductId",
@@ -1244,69 +1256,115 @@ export async function updateProduct(
         );
       }
 
-      await tx.product.update({
-        where: { id },
-        data: {
-          comboItems: {
-            deleteMany: {},
-            create: comboItems,
-          },
-        },
+      await tx.comboItem.deleteMany({
+        where: { comboProductId: id },
+      });
+
+      await tx.comboItem.createMany({
+        data: comboItems.map((item) => ({
+          comboProductId: id,
+          componentProductId: item.componentProductId,
+          quantity: item.quantity,
+        })),
       });
     }
 
-    if (!isSelfPackaging) {
+    let stockItemId = currentProduct.stockItemId;
+    let stockPackagingId = currentProduct.stockPackagingId;
+
+    if (nextIsStocked) {
+      const unit = getText(formData, "unit");
+      validateUnit(unit);
+      const minStock = getInteger(formData, "minStock");
+      const factor =
+        packagingMode === "SELF" ? packagingConversionFactor! : 1;
+
+      if (packagingMode === "CHILD" && unit !== "UNIT") {
+        throw new Error(
+          "Uma embalagem comercial deve utilizar a unidade Unidade.",
+        );
+      }
+
+      if (!stockItemId || !previousIsStocked) {
+        const stockItem = await tx.stockItem.create({
+          data: {
+            name,
+            unit,
+            minStock: packagingMode === "SELF" ? minStock * factor : minStock,
+            purchaseCost:
+              packagingMode === "SELF" ? purchaseCost / factor : purchaseCost,
+            balance: {
+              create: { quantity: 0 },
+            },
+          },
+        });
+        stockItemId = stockItem.id;
+        stockPackagingId = null;
+      } else {
+        const existingStock = await tx.stockItem.findUnique({
+          where: { id: stockItemId },
+          select: { id: true, unit: true },
+        });
+
+        if (!existingStock) {
+          throw new Error("Item de estoque do produto não encontrado.");
+        }
+
+        if (existingStock.unit !== unit) {
+          throw new Error(
+            "Não é possível alterar a unidade de um item que já possui controle de estoque.",
+          );
+        }
+
+        await tx.stockItem.update({
+          where: { id: stockItemId },
+          data: {
+            name,
+            minStock: packagingMode === "SELF" ? minStock * factor : minStock,
+            purchaseCost:
+              packagingMode === "SELF" ? purchaseCost / factor : purchaseCost,
+          },
+        });
+      }
+
+      if (packagingMode === "SELF") {
+        if (stockPackagingId) {
+          await tx.stockPackaging.update({
+            where: { id: stockPackagingId },
+            data: {
+              name: packagingName,
+              conversionFactor: factor,
+            },
+          });
+        } else {
+          const packaging = await tx.stockPackaging.create({
+            data: {
+              name: packagingName,
+              conversionFactor: factor,
+              stockItemId: stockItemId!,
+              balance: {
+                create: { quantity: 0 },
+              },
+            },
+          });
+          stockPackagingId = packaging.id;
+        }
+      } else if (stockPackagingId) {
+        await tx.product.update({
+          where: { id },
+          data: { stockPackagingId: null },
+        });
+        stockPackagingId = null;
+      }
+
       const currentParentIds = currentProduct.packagingParentProducts.map(
         (parent) => parent.id,
       );
 
-      if (packagingParentProductId) {
-        const selectedParent = await tx.product.findUnique({
-          where: {
-            id: packagingParentProductId,
-          },
-          select: {
-            id: true,
-            packagingChildProductId: true,
-          },
-        });
-
-        if (
-          selectedParent?.packagingChildProductId &&
-          selectedParent.packagingChildProductId !== id
-        ) {
-          throw new Error(
-            "O produto de origem já possui outro produto filho vinculado.",
-          );
-        }
-      }
-
-      if (packagingChildProductId) {
-        const existingChildParent = await tx.product.findFirst({
-          where: {
-            packagingChildProductId,
-          },
-          select: {
-            id: true,
-          },
-        });
-
-        if (
-          existingChildParent &&
-          existingChildParent.id !== id
-        ) {
-          throw new Error(
-            "Este produto já possui outro produto pai vinculado.",
-          );
-        }
-      }
-
       if (currentParentIds.length > 0) {
         await tx.product.updateMany({
           where: {
-            id: {
-              in: currentParentIds,
-            },
+            id: { in: currentParentIds },
             packagingChildProductId: id,
           },
           data: {
@@ -1316,27 +1374,62 @@ export async function updateProduct(
         });
       }
 
-      if (packagingParentProductId) {
-        await tx.product.update({
-          where: {
-            id: packagingParentProductId,
-          },
-          data: {
-            packagingChildProductId: id,
-            packagingChildQuantity: packagingParentQuantity,
-          },
-        });
+      if (packagingMode === "CHILD") {
+        if (packagingParentProductId) {
+          const selectedParent = await tx.product.findUnique({
+            where: { id: packagingParentProductId },
+            select: {
+              id: true,
+              packagingChildProductId: true,
+            },
+          });
+
+          if (
+            selectedParent?.packagingChildProductId &&
+            selectedParent.packagingChildProductId !== id
+          ) {
+            throw new Error(
+              "O produto de origem já possui outro produto filho vinculado.",
+            );
+          }
+
+          await tx.product.update({
+            where: { id: packagingParentProductId },
+            data: {
+              packagingChildProductId: id,
+              packagingChildQuantity: packagingParentQuantity,
+            },
+          });
+        }
+
+        if (packagingChildProductId) {
+          const existingChildParent = await tx.product.findFirst({
+            where: { packagingChildProductId },
+            select: { id: true },
+          });
+
+          if (existingChildParent && existingChildParent.id !== id) {
+            throw new Error(
+              "Este produto já possui outro produto pai vinculado.",
+            );
+          }
+        }
       }
 
       await tx.product.update({
-        where: {
-          id,
-        },
+        where: { id },
         data: {
-          packagingChildProductId: packagingChildProductId || null,
-          packagingChildQuantity: packagingChildProductId
-            ? packagingChildQuantity
-            : null,
+          stockItemId,
+          stockPackagingId:
+            packagingMode === "SELF" ? stockPackagingId : null,
+          packagingChildProductId:
+            packagingMode === "CHILD" && packagingChildProductId
+              ? packagingChildProductId
+              : null,
+          packagingChildQuantity:
+            packagingMode === "CHILD" && packagingChildProductId
+              ? packagingChildQuantity
+              : null,
         },
       });
     }
@@ -1349,6 +1442,7 @@ export async function updateProduct(
         name,
         description,
         imageUrl,
+        type,
         salePrice,
         categoryId,
       },

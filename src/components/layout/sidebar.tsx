@@ -61,7 +61,7 @@ export function Sidebar({ menu }: SidebarProps) {
       <div className="border-t border-slate-200 p-4">
         <p className="text-xs text-slate-400">Sistema</p>
         <p className="mt-1 text-sm font-medium">Adega GS</p>
-        <p className="text-xs text-slate-500">Versão inicial</p>
+        <p className="text-xs text-slate-500">Operação e gestão</p>
       </div>
     </aside>
   );
