@@ -610,14 +610,16 @@ export default function PosClient({
       (cartItem) => cartItem.id === cartItemId,
     );
 
-    if (!item || item.product.type === "FRACTIONAL") return;
+    if (!item) return;
 
-    const safeQuantity = item.product.canOpenFromPackaging
+    const maxStock = Number(item.product.stock);
+    const canExceedListedStock =
+      item.product.canOpenFromPackaging &&
+      item.product.type !== "FRACTIONAL";
+
+    const safeQuantity = canExceedListedStock
       ? Math.max(0, quantity)
-      : Math.min(
-        Number(item.product.stock),
-        Math.max(0, quantity),
-      );
+      : Math.min(maxStock > 0 ? maxStock : quantity, Math.max(0, quantity));
 
     setCart((current) =>
       safeQuantity === 0
@@ -1912,7 +1914,8 @@ export default function PosClient({
               />
             </section>
 
-            <aside className="h-fit space-y-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+            <aside className="sticky top-4 flex max-h-[calc(100vh-2rem)] flex-col overflow-hidden rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+              <div className="shrink-0 space-y-4">
               <h2 className="text-lg font-bold text-gray-900">Venda atual</h2>
 
               {!showCustomerSection ? (
@@ -2097,28 +2100,12 @@ export default function PosClient({
                               ` — ${currentDeliveryAddress.complement}`}
                           </p>
 
-                          <p className="text-sm text-gray-600">
-                            {currentDeliveryAddress.neighborhood} —{" "}
-                            {currentDeliveryAddress.city}/
-                            {currentDeliveryAddress.state}
-                          </p>
-
-                          <p className="text-sm text-gray-600">
-                            CEP: {currentDeliveryAddress.zipCode}
-                          </p>
-
                           <p className="mt-1 text-sm font-medium text-gray-800">
                             Taxa:{" "}
                             {currency.format(
                               Number(currentDeliveryAddress.deliveryFee),
                             )}
                           </p>
-
-                          {currentDeliveryAddress.reference && (
-                            <p className="mt-1 text-xs text-gray-500">
-                              Referência: {currentDeliveryAddress.reference}
-                            </p>
-                          )}
                         </div>
                       ) : (
                         <p className="text-sm text-red-600">
@@ -2166,8 +2153,9 @@ export default function PosClient({
                   )}
                 </div>
               )}
+              </div>
 
-              <div className="mt-4 space-y-4">
+              <div className="mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1">
                 {cart.length === 0 && (
                   <p className="py-8 text-center text-sm text-gray-500">
                     Nenhum produto adicionado.
@@ -2183,11 +2171,6 @@ export default function PosClient({
                       <div>
                         <p className="font-medium text-gray-900">
                           {item.product.name}
-                          {item.product.type === "FRACTIONAL" && (
-                            <span className="ml-2 text-xs text-gray-500">
-                              Unidade individual
-                            </span>
-                          )}
                         </p>
 
                         <p className="text-xs text-gray-500">
@@ -2249,11 +2232,11 @@ export default function PosClient({
 
                                 {availableOptions.map((option) => (
                                   <option key={option.id} value={option.id}>
-                                    {option.name} — {option.quantity} {option.unit}
+                                    {option.name} — {option.quantity}{" "}
+                                    {option.unit}
                                   </option>
                                 ))}
                               </select>
-
                             </div>
                           );
                         })}
@@ -2264,13 +2247,44 @@ export default function PosClient({
                           </p>
                         )}
 
-                        <div className="flex justify-between pt-2">
-                          <span className="text-sm text-gray-500">
-                            Quantidade: 1 dose
+                        <div className="flex items-center gap-3 pt-1">
+                          <button
+                            type="button"
+                            disabled={isSaleAwaitingConfirmation}
+                            onClick={() =>
+                              changeQuantity(item.id, item.quantity - 1)
+                            }
+                            className="h-8 w-8 rounded border border-gray-300"
+                            aria-label="Diminuir quantidade"
+                          >
+                            −
+                          </button>
+
+                          <span className="min-w-8 text-center font-medium">
+                            {item.quantity}
                           </span>
 
-                          <span className="font-semibold">
-                            {currency.format(Number(item.product.salePrice))}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              changeQuantity(item.id, item.quantity + 1)
+                            }
+                            disabled={
+                              (Number(item.product.stock) > 0 &&
+                                item.quantity >=
+                                  Number(item.product.stock)) ||
+                              isSaleAwaitingConfirmation
+                            }
+                            className="h-8 w-8 rounded border border-gray-300 disabled:opacity-40"
+                            aria-label="Aumentar quantidade"
+                          >
+                            +
+                          </button>
+
+                          <span className="ml-auto font-semibold">
+                            {currency.format(
+                              Number(item.product.salePrice) * item.quantity,
+                            )}
                           </span>
                         </div>
                       </div>
@@ -2319,7 +2333,8 @@ export default function PosClient({
                 ))}
               </div>
 
-              <div className="mt-5 space-y-2 border-t border-gray-200 pt-4">
+              <div className="mt-4 shrink-0 space-y-4 border-t border-gray-200 pt-4">
+              <div className="space-y-2">
                 {isDelivery && (
                   <>
                     <div className="flex items-center justify-between text-sm text-gray-600">
@@ -2658,10 +2673,11 @@ export default function PosClient({
                   pendingSaleItems !== null ||
                   !isPaymentValid
                 }
-                className="mt-5 w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                className="w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isPending ? "Registrando venda..." : "Finalizar venda"}
               </button>
+              </div>
             </aside>
           </div>
         ) : null

@@ -36,7 +36,7 @@
     "@types/react-dom": "^19",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "eslint": "^9",
+    "eslint": "^9.39.5",
     "eslint-config-next": "16.4.6",
     "lucide-react": "^1.76.0",
     "prisma": "^7.10.1",

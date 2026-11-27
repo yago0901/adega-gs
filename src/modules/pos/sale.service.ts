@@ -386,12 +386,6 @@ export async function finalizeSaleRecord(
         const itemTotal = unitPrice.mul(quantity);
         const selections = request.selections ?? [];
 
-        if (product.type === "FRACTIONAL" && request.quantity !== 1) {
-          throw new Error(
-            `Cada unidade de ${product.name} precisa ter suas próprias escolhas.`,
-          );
-        }
-
         if (product.type !== "FRACTIONAL" && selections.length > 0) {
           throw new Error(
             `O produto ${product.name} não aceita escolhas de composição.`,
