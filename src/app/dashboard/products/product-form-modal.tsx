@@ -15,6 +15,7 @@ import { EditPackagingFields } from "./[id]/edit/edit-packaging-fields";
 import { EditProductFields } from "./[id]/edit/edit-product-fields";
 import { ProductTypeFields } from "./new/product-type-fields";
 import {
+  approveAndSaveDraftProduct,
   createCategory,
   getProductEditDataAction,
   getProductFormDataAction,
@@ -32,6 +33,8 @@ type ProductFormModalProps = {
   open: boolean;
   productId: string | null;
   onOpenChange: (open: boolean) => void;
+  mode?: "default" | "approval";
+  onProductIdChange?: (id: string | null) => void;
 };
 
 const typeLabels: Record<string, string> = {
@@ -45,6 +48,8 @@ export function ProductFormModal({
   open,
   productId,
   onOpenChange,
+  mode = "default",
+  onProductIdChange,
 }: ProductFormModalProps) {
   const queryClient = useQueryClient();
   const formRef = useRef<HTMLFormElement>(null);
@@ -56,6 +61,7 @@ export function ProductFormModal({
   const [formKey, setFormKey] = useState(0);
   const [categoryName, setCategoryName] = useState("");
   const [isCreatingCategory, startCategoryTransition] = useTransition();
+  const isApproval = mode === "approval";
 
   useEffect(() => {
     if (!open) {
@@ -86,6 +92,12 @@ export function ProductFormModal({
         return;
       }
 
+      if (isApproval) {
+        setError("Nenhum rascunho selecionado.");
+        setIsLoading(false);
+        return;
+      }
+
       const result = await getProductFormDataAction();
       if (cancelled) return;
 
@@ -99,7 +111,7 @@ export function ProductFormModal({
     return () => {
       cancelled = true;
     };
-  }, [open, productId]);
+  }, [open, productId, isApproval]);
 
   function handleSubmit() {
     if (!formRef.current) {
@@ -109,6 +121,36 @@ export function ProductFormModal({
     startSaveTransition(async () => {
       setError("");
       const formData = new FormData(formRef.current!);
+
+      if (isApproval) {
+        if (!productId) {
+          setError("Nenhum rascunho selecionado.");
+          return;
+        }
+
+        const result = await approveAndSaveDraftProduct(formData, productId);
+
+        if ("error" in result && result.error) {
+          setError(result.error);
+          return;
+        }
+
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["products"] }),
+          queryClient.invalidateQueries({ queryKey: ["product-drafts"] }),
+          queryClient.invalidateQueries({ queryKey: ["product-drafts-count"] }),
+        ]);
+
+        if (result.nextId) {
+          onProductIdChange?.(result.nextId);
+          return;
+        }
+
+        onProductIdChange?.(null);
+        onOpenChange(false);
+        return;
+      }
+
       const result = await saveProduct(formData, productId ?? undefined);
 
       if ("error" in result && result.error) {
@@ -144,12 +186,18 @@ export function ProductFormModal({
       <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            {isEdit ? "Editar produto" : "Novo produto"}
+            {isApproval
+              ? "Aprovar produto"
+              : isEdit
+                ? "Editar produto"
+                : "Novo produto"}
           </DialogTitle>
           <DialogDescription>
-            {isEdit
-              ? "Atualize os dados comerciais e a composição do produto."
-              : "Cadastre produtos comuns, doses e combos."}
+            {isApproval
+              ? "Ajuste o que for preciso e salve para liberar à venda. O próximo rascunho abre em seguida."
+              : isEdit
+                ? "Atualize os dados comerciais e a composição do produto."
+                : "Cadastre produtos comuns, doses e combos."}
           </DialogDescription>
         </DialogHeader>
 
@@ -458,7 +506,11 @@ export function ProductFormModal({
             disabled={isSaving || isLoading}
             onClick={handleSubmit}
           >
-            {isSaving ? "Salvando..." : "Salvar"}
+            {isSaving
+              ? "Salvando..."
+              : isApproval
+                ? "Salvar e liberar"
+                : "Salvar"}
           </Button>
         </DialogFooter>
       </DialogContent>

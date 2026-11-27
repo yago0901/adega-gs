@@ -1,0 +1,130 @@
+import "server-only";
+
+import { prisma } from "@/lib/prisma";
+import {
+  buildPaginatedResult,
+  normalizeListQuery,
+  type ListQueryInput,
+  type PaginatedResult,
+} from "@/lib/list-query";
+
+export type DraftProductListItem = {
+  id: string;
+  name: string;
+  code: string;
+  type: string;
+  salePrice: number;
+  categoryName: string;
+};
+
+export async function countDraftProducts(): Promise<number> {
+  return prisma.product.count({
+    where: {
+      active: true,
+      isDraft: true,
+    },
+  });
+}
+
+export async function listDraftProducts(
+  input: ListQueryInput = {},
+): Promise<PaginatedResult<DraftProductListItem>> {
+  const query = normalizeListQuery({
+    ...input,
+    sortBy: input.sortBy ?? "name",
+    sortDir: input.sortDir ?? "asc",
+    pageSize: input.pageSize ?? 50,
+  });
+
+  const where = {
+    active: true,
+    isDraft: true,
+    ...(query.search
+      ? {
+          OR: [
+            { name: { contains: query.search, mode: "insensitive" as const } },
+            { code: { contains: query.search, mode: "insensitive" as const } },
+            {
+              category: {
+                name: { contains: query.search, mode: "insensitive" as const },
+              },
+            },
+          ],
+        }
+      : {}),
+  };
+
+  const [total, products] = await Promise.all([
+    prisma.product.count({ where }),
+    prisma.product.findMany({
+      where,
+      include: { category: { select: { name: true } } },
+      orderBy: { name: query.sortDir },
+      skip: query.skip,
+      take: query.take,
+    }),
+  ]);
+
+  return buildPaginatedResult(
+    products.map((product) => ({
+      id: product.id,
+      name: product.name,
+      code: product.code,
+      type: product.type,
+      salePrice: Number(product.salePrice),
+      categoryName: product.category.name,
+    })),
+    total,
+    query.page,
+    query.pageSize,
+  );
+}
+
+export async function getFirstDraftProductId(
+  afterId?: string | null,
+): Promise<string | null> {
+  if (afterId) {
+    const current = await prisma.product.findUnique({
+      where: { id: afterId },
+      select: { name: true },
+    });
+
+    if (current) {
+      const next = await prisma.product.findFirst({
+        where: {
+          active: true,
+          isDraft: true,
+          name: { gt: current.name },
+        },
+        orderBy: { name: "asc" },
+        select: { id: true },
+      });
+
+      if (next) return next.id;
+    }
+  }
+
+  const first = await prisma.product.findFirst({
+    where: { active: true, isDraft: true },
+    orderBy: { name: "asc" },
+    select: { id: true },
+  });
+
+  return first?.id ?? null;
+}
+
+export async function approveDraftProduct(id: string) {
+  const product = await prisma.product.findFirst({
+    where: { id, active: true, isDraft: true },
+    select: { id: true },
+  });
+
+  if (!product) {
+    throw new Error("Rascunho não encontrado ou já aprovado.");
+  }
+
+  await prisma.product.update({
+    where: { id },
+    data: { isDraft: false },
+  });
+}

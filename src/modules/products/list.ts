@@ -35,6 +35,7 @@ export async function listProducts(
 
   const where: Prisma.ProductWhereInput = {
     active: true,
+    isDraft: false,
   };
 
   if (query.search) {

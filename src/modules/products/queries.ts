@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 
 export async function listActiveProductsWithCategoryAndStockBalance() {
   return prisma.product.findMany({
-    where: { active: true },
+    where: { active: true, isDraft: false },
     include: {
       category: true,
       stockItem: {
@@ -39,6 +39,7 @@ export async function listStandardSupplyProductsWithPackagingMeta() {
   return prisma.product.findMany({
     where: {
       active: true,
+      isDraft: false,
       type: { in: ["STANDARD", "SUPPLY"] },
       stockItemId: { not: null },
     },
@@ -154,6 +155,7 @@ export async function listStandardSupplyProductsForCombo() {
   return prisma.product.findMany({
     where: {
       active: true,
+      isDraft: false,
       type: { in: ["STANDARD", "SUPPLY"] },
       stockItemId: { not: null },
     },

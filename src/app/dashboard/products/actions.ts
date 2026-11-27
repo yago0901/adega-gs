@@ -4,6 +4,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { ListQueryInput } from "@/lib/list-query";
 import { requireModuleAccess } from "@/lib/permissions";
+import {
+  approveDraftProduct,
+  countDraftProducts,
+  getFirstDraftProductId,
+  listDraftProducts,
+} from "@/modules/products/drafts";
 import { listProducts } from "@/modules/products/list";
 import {
   getEditProductPageData,
@@ -20,6 +26,21 @@ import {
 export async function listProductsAction(input: ListQueryInput = {}) {
   await requireModuleAccess("PRODUCTS");
   return listProducts(input);
+}
+
+export async function listDraftProductsAction(input: ListQueryInput = {}) {
+  await requireModuleAccess("PRODUCTS");
+  return listDraftProducts(input);
+}
+
+export async function countDraftProductsAction() {
+  await requireModuleAccess("PRODUCTS");
+  return countDraftProducts();
+}
+
+export async function getFirstDraftProductIdAction(afterId?: string | null) {
+  await requireModuleAccess("PRODUCTS");
+  return getFirstDraftProductId(afterId);
 }
 
 export async function createCategory(formData: FormData) {
@@ -259,6 +280,34 @@ export async function saveProduct(formData: FormData, id?: string) {
     return {
       error:
         error instanceof Error ? error.message : "Não foi possível salvar.",
+    };
+  }
+}
+
+export async function approveAndSaveDraftProduct(
+  formData: FormData,
+  id: string,
+) {
+  await requireModuleAccess("PRODUCTS");
+
+  try {
+    await updateProductRecord(id, formData);
+    await approveDraftProduct(id);
+
+    const nextId = await getFirstDraftProductId(id);
+
+    revalidatePath("/dashboard/products");
+    revalidatePath("/dashboard/pos");
+    revalidatePath("/dashboard/stock");
+    revalidatePath("/dashboard");
+
+    return { success: true as const, nextId };
+  } catch (error) {
+    return {
+      error:
+        error instanceof Error
+          ? error.message
+          : "Não foi possível aprovar o produto.",
     };
   }
 }

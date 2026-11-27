@@ -189,6 +189,8 @@ model Product {
 
   salePrice Decimal @db.Decimal(12, 2)
   active    Boolean @default(true)
+  /// Rascunho importado — não aparece no PDV até aprovação.
+  isDraft   Boolean @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -216,6 +218,7 @@ model Product {
   @@index([stockItemId])
   @@index([stockPackagingId])
   @@index([packagingChildProductId])
+  @@index([isDraft, active])
 }
 
 model StockItem {

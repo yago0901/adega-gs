@@ -244,6 +244,7 @@ export async function searchPosProducts(
 
   const where: Prisma.ProductWhereInput = {
     active: true,
+    isDraft: false,
     type: {
       in: ["STANDARD", "SUPPLY", "FRACTIONAL", "COMBO"],
     },
