@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import ReceiveDebtModal from "../pos/ReceiveDebtModal";
+import ReceiveDebtModal from "../../pos/ReceiveDebtModal";
 
 type Customer = {
   id: string;

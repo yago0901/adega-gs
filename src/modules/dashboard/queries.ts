@@ -1,5 +1,6 @@
 import "server-only";
 
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   buildPaginatedResult,
@@ -275,8 +276,8 @@ export async function listDashboardPendingDeliveries(
     sortDir: input.sortDir ?? "desc",
   });
 
-  const where = {
-    status: { in: ["PENDING", "OUT_FOR_DELIVERY"] as const },
+  const where: Prisma.DeliveryWhereInput = {
+    status: { in: ["PENDING", "OUT_FOR_DELIVERY"] },
     ...(query.search
       ? {
           OR: [
