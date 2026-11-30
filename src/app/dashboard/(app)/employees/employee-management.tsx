@@ -41,6 +41,7 @@ const moduleNames: Record<string, string> = {
   FINANCE: "Financeiro",
   FIADOS: "Fiados",
   CUSTOMERS: "Clientes",
+  MOTOBOYS: "Motoboys",
 };
 
 export function EmployeeManagement({ initial }: Props) {

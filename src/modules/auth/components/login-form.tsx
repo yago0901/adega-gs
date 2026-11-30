@@ -1,12 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "@/lib/auth-client";
 import { getPostLoginPath } from "@/app/login/actions";
 
 export function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const resetOk = searchParams.get("reset") === "ok";
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -79,9 +82,17 @@ export function LoginForm() {
           </div>
 
           <div>
-            <label htmlFor="password" className="mb-2 block text-sm font-medium">
-              Senha
-            </label>
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <label htmlFor="password" className="block text-sm font-medium">
+                Senha
+              </label>
+              <Link
+                href="/forgot-password"
+                className="text-xs font-medium text-emerald-400 hover:underline"
+              >
+                Esqueci a senha
+              </Link>
+            </div>
             <input
               id="password"
               type="password"
@@ -93,6 +104,12 @@ export function LoginForm() {
               className="w-full rounded-lg border border-[#383a42] bg-[#111216] px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
             />
           </div>
+
+          {resetOk ? (
+            <p className="rounded-lg border border-emerald-900 bg-emerald-950/40 p-3 text-sm text-emerald-300">
+              Senha atualizada. Entre com a nova senha.
+            </p>
+          ) : null}
 
           {error && (
             <p className="rounded-lg border border-red-900 bg-red-950/40 p-3 text-sm text-red-400">

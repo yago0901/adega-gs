@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { changePassword } from "@/lib/auth-client";
 import {
   DEFAULT_PRINT_SETTINGS,
   PRINT_AGENT_DOWNLOAD_URL,
@@ -27,6 +28,13 @@ export function SettingsClient() {
   const [error, setError] = useState("");
   const [isSaving, startSaveTransition] = useTransition();
   const [isTesting, startTestTransition] = useTransition();
+
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordFeedback, setPasswordFeedback] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [isChangingPassword, startChangePassword] = useTransition();
 
   useEffect(() => {
     setSettings(loadPrintSettings());
@@ -101,8 +109,113 @@ export function SettingsClient() {
     });
   }
 
+  function handleChangePassword() {
+    setPasswordFeedback("");
+    setPasswordError("");
+
+    if (newPassword.length < 8) {
+      setPasswordError("A nova senha precisa ter no mínimo 8 caracteres.");
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      setPasswordError("A confirmação não coincide com a nova senha.");
+      return;
+    }
+
+    startChangePassword(async () => {
+      const result = await changePassword({
+        currentPassword,
+        newPassword,
+        revokeOtherSessions: true,
+      });
+
+      if (result.error) {
+        setPasswordError(
+          result.error.message ||
+            "Não foi possível alterar a senha. Confira a senha atual.",
+        );
+        return;
+      }
+
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordFeedback("Senha alterada com sucesso.");
+    });
+  }
+
   return (
     <div className="space-y-8">
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900">
+            Alterar senha
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Troque a senha da sua conta. As outras sessões abertas serão
+            encerradas.
+          </p>
+        </div>
+
+        <div className="mt-5 grid gap-4 sm:grid-cols-3">
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-slate-700">
+              Senha atual
+            </label>
+            <Input
+              type="password"
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+              autoComplete="current-password"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-slate-700">
+              Nova senha
+            </label>
+            <Input
+              type="password"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+              autoComplete="new-password"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-slate-700">
+              Confirmar nova senha
+            </label>
+            <Input
+              type="password"
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+              autoComplete="new-password"
+            />
+          </div>
+        </div>
+
+        {passwordError ? (
+          <p className="mt-3 text-sm text-red-600">{passwordError}</p>
+        ) : null}
+        {passwordFeedback ? (
+          <p className="mt-3 text-sm text-emerald-700">{passwordFeedback}</p>
+        ) : null}
+
+        <Button
+          type="button"
+          className="mt-4 bg-emerald-600 hover:bg-emerald-700"
+          disabled={
+            isChangingPassword ||
+            !currentPassword ||
+            !newPassword ||
+            !confirmPassword
+          }
+          onClick={handleChangePassword}
+        >
+          {isChangingPassword ? "Salvando..." : "Salvar nova senha"}
+        </Button>
+      </section>
+
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
