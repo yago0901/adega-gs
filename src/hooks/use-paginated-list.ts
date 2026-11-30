@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import type { SortDirection } from "@/lib/list-query";
 
+export const PAGE_SIZE_OPTIONS = [5, 10, 20] as const;
+
 export function usePaginatedListState(defaults?: {
   sortBy?: string;
   sortDir?: SortDirection;
@@ -11,6 +13,7 @@ export function usePaginatedListState(defaults?: {
 }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSizeState] = useState(defaults?.pageSize ?? 20);
   const [sortBy, setSortBy] = useState(defaults?.sortBy ?? "name");
   const [sortDir, setSortDir] = useState<SortDirection>(
     defaults?.sortDir ?? "asc",
@@ -21,15 +24,20 @@ export function usePaginatedListState(defaults?: {
     () => ({
       search: debouncedSearch,
       page,
-      pageSize: defaults?.pageSize ?? 20,
+      pageSize,
       sortBy,
       sortDir,
     }),
-    [debouncedSearch, page, sortBy, sortDir, defaults?.pageSize],
+    [debouncedSearch, page, pageSize, sortBy, sortDir],
   );
 
   function resetPageAnd(updater: () => void) {
     updater();
+    setPage(1);
+  }
+
+  function setPageSize(next: number) {
+    setPageSizeState(next);
     setPage(1);
   }
 
@@ -50,11 +58,13 @@ export function usePaginatedListState(defaults?: {
   return {
     search,
     page,
+    pageSize,
     sortBy,
     sortDir,
     filters,
     debouncedSearch,
     setPage,
+    setPageSize,
     setSortBy,
     setSortDir,
     resetPageAnd,

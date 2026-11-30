@@ -73,14 +73,15 @@ export function SearchableProductSelect({
   useEffect(() => {
     if (!value) {
       setSelectedName("");
+      setQuery("");
       return;
     }
 
-    if (initialLabel && !selectedName) {
+    if (initialLabel) {
       setSelectedName(initialLabel);
       setQuery(initialLabel);
     }
-  }, [value, initialLabel, selectedName]);
+  }, [value, initialLabel]);
 
   useEffect(() => {
     function handlePointerDown(event: MouseEvent) {

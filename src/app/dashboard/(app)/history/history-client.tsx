@@ -84,6 +84,7 @@ export function HistoryClient({
   const [endDate, setEndDate] = useState("");
   const [singleDay, setSingleDay] = useState(false);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSizeState] = useState(20);
   const [sortBy, setSortBy] = useState("createdAt");
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
   const [selectedSale, setSelectedSale] = useState<HistorySaleItem | null>(
@@ -105,7 +106,7 @@ export function HistoryClient({
       startDate,
       endDate,
       page,
-      pageSize: 20,
+      pageSize,
       sortBy,
       sortDir,
     }),
@@ -116,6 +117,7 @@ export function HistoryClient({
       startDate,
       endDate,
       page,
+      pageSize,
       sortBy,
       sortDir,
     ],
@@ -123,6 +125,11 @@ export function HistoryClient({
 
   function resetPageAnd(updater: () => void) {
     updater();
+    setPage(1);
+  }
+
+  function setPageSize(next: number) {
+    setPageSizeState(next);
     setPage(1);
   }
 
@@ -580,9 +587,10 @@ export function HistoryClient({
             page={activeResult?.page ?? page}
             pageCount={activeResult?.pageCount ?? 1}
             total={activeResult?.total ?? 0}
-            pageSize={activeResult?.pageSize ?? 20}
+            pageSize={activeResult?.pageSize ?? pageSize}
             isLoading={isFetching}
             onPageChange={setPage}
+            onPageSizeChange={setPageSize}
           />
         </div>
       </section>

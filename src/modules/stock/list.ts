@@ -93,20 +93,19 @@ export async function listStockItems(
     );
     const packaging = product.stockPackaging;
     const isCommercialPackaging = Boolean(product.packagingChildProduct);
+    const hasSelfPackaging = Boolean(packaging);
 
-    // Fardo/caixa (unidades): saldo fechado fica no stockItem.
-    // Garrafa (ml): fechado fica no stockPackaging; aberto no stockItem.
-    const closedQuantity = packaging
-      ? Number(packaging.balance?.quantity.toString() ?? 0)
-      : isCommercialPackaging
-        ? stockQuantity
-        : 0;
+    // SELF (garrafa/ml): fechado no stockPackaging; aberto no stockItem.
+    // Embalagem comercial (fardo/pack) e unidade simples (lata/maço):
+    // saldo fica no stockItem e aparece em "Fechados"/unidades.
+    const closedQuantity = hasSelfPackaging
+      ? Number(packaging?.balance?.quantity.toString() ?? 0)
+      : stockQuantity;
 
-    const openQuantity = isCommercialPackaging ? 0 : stockQuantity;
+    const openQuantity =
+      hasSelfPackaging && !isCommercialPackaging ? stockQuantity : 0;
     const minStock = Number(product.stockItem?.minStock.toString() ?? 0);
-    const available = isCommercialPackaging
-      ? closedQuantity
-      : openQuantity + closedQuantity;
+    const available = closedQuantity + openQuantity;
 
     return {
       id: product.id,

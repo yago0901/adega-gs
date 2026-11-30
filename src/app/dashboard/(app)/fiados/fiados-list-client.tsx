@@ -56,6 +56,8 @@ export function FiadosListClient({ initial }: FiadosListClientProps) {
     toggleSort,
     onSearchChange,
     resetPageAnd,
+    pageSize,
+    setPageSize,
   } = usePaginatedListState({
     sortBy: "totalDebt",
     sortDir: "desc",
@@ -239,9 +241,10 @@ export function FiadosListClient({ initial }: FiadosListClientProps) {
             page={result?.page ?? page}
             pageCount={result?.pageCount ?? 1}
             total={result?.total ?? 0}
-            pageSize={result?.pageSize ?? 20}
+            pageSize={result?.pageSize ?? pageSize}
             isLoading={query.isFetching}
             onPageChange={setPage}
+            onPageSizeChange={setPageSize}
           />
         </div>
       </section>

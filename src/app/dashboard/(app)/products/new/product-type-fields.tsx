@@ -41,8 +41,10 @@ type ProductTypeFieldsInitial = {
   initialStock?: string;
   initialOpenQuantity?: string;
   packagingParentProductId?: string;
+  packagingParentProductName?: string;
   packagingParentQuantity?: string;
   packagingChildProductId?: string;
+  packagingChildProductName?: string;
   packagingChildQuantity?: string;
   compositionGroups?: CompositionGroupInitial[];
   comboItems?: ComboItemInitial[];
@@ -442,6 +444,7 @@ export function ProductTypeFields({
 
                 <div className="mt-4">
                   <SearchableProductSelect
+                    key={`packaging-parent-${packagingParentProductId}`}
                     name="packagingParentProductId"
                     label="Produto de origem"
                     kind="packaging-parent"
@@ -450,7 +453,9 @@ export function ProductTypeFields({
                     initialLabel={
                       packagingParentProducts.find(
                         (product) => product.id === packagingParentProductId,
-                      )?.name ?? ""
+                      )?.name ??
+                      initial?.packagingParentProductName ??
+                      ""
                     }
                     emptyOptionLabel="Não possui origem em outra embalagem"
                     placeholder="Digite para buscar o produto de origem..."
@@ -503,6 +508,7 @@ export function ProductTypeFields({
                 </div>
 
                 <SearchableProductSelect
+                  key={`packaging-child-${packagingChildProductId}`}
                   name="packagingChildProductId"
                   label="Produto gerado pela embalagem"
                   kind="packaging-child"
@@ -511,7 +517,9 @@ export function ProductTypeFields({
                   initialLabel={
                     packagingChildProducts.find(
                       (product) => product.id === packagingChildProductId,
-                    )?.name ?? ""
+                    )?.name ??
+                    initial?.packagingChildProductName ??
+                    ""
                   }
                   emptyOptionLabel="Não gera outro produto"
                   placeholder="Digite para buscar o produto gerado..."

@@ -48,11 +48,13 @@ export function ClientsListClient({ initial }: ClientsListClientProps) {
   const {
     search,
     page,
+    pageSize,
     sortBy,
     sortDir,
     filters,
     debouncedSearch,
     setPage,
+    setPageSize,
     toggleSort,
     onSearchChange,
   } = usePaginatedListState({
@@ -66,6 +68,7 @@ export function ClientsListClient({ initial }: ClientsListClientProps) {
     queryFn: () => listCustomersAction(filters),
     initialData:
       page === 1 &&
+      pageSize === 20 &&
       !debouncedSearch &&
       sortBy === "name" &&
       sortDir === "asc"
@@ -213,9 +216,10 @@ export function ClientsListClient({ initial }: ClientsListClientProps) {
             page={result?.page ?? page}
             pageCount={result?.pageCount ?? 1}
             total={result?.total ?? 0}
-            pageSize={result?.pageSize ?? 20}
+            pageSize={result?.pageSize ?? pageSize}
             isLoading={query.isFetching}
             onPageChange={setPage}
+            onPageSizeChange={setPageSize}
           />
         </div>
       </section>

@@ -55,10 +55,12 @@ export function MovementsListClient({ initial }: MovementsListClientProps) {
   const {
     search,
     page,
+    pageSize,
     sortBy,
     sortDir,
     debouncedSearch,
     setPage,
+    setPageSize,
     toggleSort,
     onSearchChange,
     resetPageAnd,
@@ -75,7 +77,7 @@ export function MovementsListClient({ initial }: MovementsListClientProps) {
     () => ({
       search: debouncedSearch,
       page,
-      pageSize: 20,
+      pageSize,
       sortBy,
       sortDir,
       movementType,
@@ -85,6 +87,7 @@ export function MovementsListClient({ initial }: MovementsListClientProps) {
     [
       debouncedSearch,
       page,
+      pageSize,
       sortBy,
       sortDir,
       movementType,
@@ -238,9 +241,10 @@ export function MovementsListClient({ initial }: MovementsListClientProps) {
             page={result?.page ?? page}
             pageCount={result?.pageCount ?? 1}
             total={result?.total ?? 0}
-            pageSize={result?.pageSize ?? 20}
+            pageSize={result?.pageSize ?? pageSize}
             isLoading={query.isFetching}
             onPageChange={setPage}
+            onPageSizeChange={setPageSize}
           />
         </div>
       </section>

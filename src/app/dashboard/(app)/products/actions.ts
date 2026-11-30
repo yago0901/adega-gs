@@ -219,8 +219,13 @@ export async function getProductEditDataAction(id: string) {
     ).values(),
   ).filter((item) => item.id !== product.id);
 
+  const selectedChildId = product.packagingChildProduct?.id ?? "";
+  const selectedParentId = packagingParent?.id ?? "";
+
   const packagingChildProducts = productsForForm
     .filter((item) => {
+      // Mantém o produto já vinculado, mesmo que a regra atual o exclua.
+      if (item.id === selectedChildId) return true;
       const meta = products.find((candidate) => candidate.id === item.id);
       if (!meta) return true;
       return (
@@ -233,6 +238,7 @@ export async function getProductEditDataAction(id: string) {
 
   const packagingParentProducts = productsForForm
     .filter((item) => {
+      if (item.id === selectedParentId) return true;
       const meta = products.find((candidate) => candidate.id === item.id);
       if (!meta) return true;
       return (
@@ -274,10 +280,12 @@ export async function getProductEditDataAction(id: string) {
       initialOpenQuantity: product.stockPackaging
         ? String(product.stockItem?.balance?.quantity.toNumber() ?? 0)
         : "0",
-      packagingParentProductId: packagingParent?.id ?? "",
+      packagingParentProductId: selectedParentId,
+      packagingParentProductName: packagingParent?.name ?? "",
       packagingParentQuantity:
         packagingParent?.packagingChildQuantity?.toString() ?? "",
-      packagingChildProductId: product.packagingChildProduct?.id ?? "",
+      packagingChildProductId: selectedChildId,
+      packagingChildProductName: product.packagingChildProduct?.name ?? "",
       packagingChildQuantity:
         product.packagingChildQuantity?.toString() ?? "",
     },

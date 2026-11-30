@@ -135,7 +135,7 @@ function LowStockPanel({
 }: {
   initial: PaginatedResult<DashboardLowStockItem>;
 }) {
-  const { search, page, filters, setPage, onSearchChange } =
+  const { search, page, pageSize, filters, setPage, setPageSize, onSearchChange } =
     usePaginatedListState({
       sortBy: "quantity",
       sortDir: "asc",
@@ -145,7 +145,8 @@ function LowStockPanel({
   const query = useQuery({
     queryKey: ["dashboard-low-stock", filters],
     queryFn: () => listDashboardLowStockAction(filters),
-    initialData: page === 1 && !filters.search ? initial : undefined,
+    initialData:
+      page === 1 && pageSize === 8 && !filters.search ? initial : undefined,
     placeholderData: keepPreviousData,
   });
 
@@ -217,9 +218,11 @@ function LowStockPanel({
           page={result?.page ?? page}
           pageCount={result?.pageCount ?? 1}
           total={result?.total ?? 0}
-          pageSize={result?.pageSize ?? 8}
+          pageSize={result?.pageSize ?? pageSize}
           isLoading={query.isFetching}
           onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          pageSizeOptions={[5, 8, 10, 20]}
         />
       </div>
     </section>
@@ -231,7 +234,7 @@ function DeliveriesPanel({
 }: {
   initial: PaginatedResult<DashboardDeliveryItem>;
 }) {
-  const { search, page, filters, setPage, onSearchChange } =
+  const { search, page, pageSize, filters, setPage, setPageSize, onSearchChange } =
     usePaginatedListState({
       sortBy: "createdAt",
       sortDir: "desc",
@@ -241,7 +244,8 @@ function DeliveriesPanel({
   const query = useQuery({
     queryKey: ["dashboard-deliveries", filters],
     queryFn: () => listDashboardPendingDeliveriesAction(filters),
-    initialData: page === 1 && !filters.search ? initial : undefined,
+    initialData:
+      page === 1 && pageSize === 8 && !filters.search ? initial : undefined,
     placeholderData: keepPreviousData,
   });
 
@@ -311,7 +315,7 @@ function DeliveriesPanel({
                         ? "Em rota"
                         : "Pendente"}
                     </Badge>
-                    <p className="mt-1 text-sm font-semibold">
+                      <p className="mt-1 text-sm font-semibold">
                       {currency.format(item.total)}
                     </p>
                   </div>
@@ -327,9 +331,11 @@ function DeliveriesPanel({
           page={result?.page ?? page}
           pageCount={result?.pageCount ?? 1}
           total={result?.total ?? 0}
-          pageSize={result?.pageSize ?? 8}
+          pageSize={result?.pageSize ?? pageSize}
           isLoading={query.isFetching}
           onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          pageSizeOptions={[5, 8, 10, 20]}
         />
       </div>
     </section>
@@ -341,7 +347,7 @@ function SalesPanel({
 }: {
   initial: PaginatedResult<DashboardSaleItem>;
 }) {
-  const { search, page, filters, setPage, onSearchChange } =
+  const { search, page, pageSize, filters, setPage, setPageSize, onSearchChange } =
     usePaginatedListState({
       sortBy: "createdAt",
       sortDir: "desc",
@@ -351,7 +357,8 @@ function SalesPanel({
   const query = useQuery({
     queryKey: ["dashboard-today-sales", filters],
     queryFn: () => listDashboardTodaySalesAction(filters),
-    initialData: page === 1 && !filters.search ? initial : undefined,
+    initialData:
+      page === 1 && pageSize === 8 && !filters.search ? initial : undefined,
     placeholderData: keepPreviousData,
   });
 
@@ -424,9 +431,11 @@ function SalesPanel({
           page={result?.page ?? page}
           pageCount={result?.pageCount ?? 1}
           total={result?.total ?? 0}
-          pageSize={result?.pageSize ?? 8}
+          pageSize={result?.pageSize ?? pageSize}
           isLoading={query.isFetching}
           onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          pageSizeOptions={[5, 8, 10, 20]}
         />
       </div>
     </section>

@@ -51,6 +51,8 @@ export function ProductApprovalsClient() {
     setPage,
     toggleSort,
     onSearchChange,
+    pageSize,
+    setPageSize,
   } = usePaginatedListState({
     sortBy: "name",
     sortDir: "asc",
@@ -200,9 +202,10 @@ export function ProductApprovalsClient() {
                 page={result?.page ?? page}
                 pageCount={result?.pageCount ?? 1}
                 total={result?.total ?? 0}
-                pageSize={result?.pageSize ?? 20}
+                pageSize={result?.pageSize ?? pageSize}
                 isLoading={draftsQuery.isFetching}
                 onPageChange={setPage}
+                onPageSizeChange={setPageSize}
               />
             </div>
           </section>

@@ -312,8 +312,12 @@ export function ProductFormModal({
                         : undefined,
                       packagingParentProductId:
                         product.packagingParentProductId,
+                      packagingParentProductName:
+                        product.packagingParentProductName,
                       packagingParentQuantity: product.packagingParentQuantity,
                       packagingChildProductId: product.packagingChildProductId,
+                      packagingChildProductName:
+                        product.packagingChildProductName,
                       packagingChildQuantity: product.packagingChildQuantity,
                       compositionGroups: editData?.initialCompositionGroups,
                       comboItems: editData?.initialComboItems,

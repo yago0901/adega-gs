@@ -64,10 +64,12 @@ export function StockListClient({ initial }: StockListClientProps) {
   const {
     search,
     page,
+    pageSize,
     sortBy,
     sortDir,
     debouncedSearch,
     setPage,
+    setPageSize,
     toggleSort,
     onSearchChange,
     resetPageAnd,
@@ -93,12 +95,12 @@ export function StockListClient({ initial }: StockListClientProps) {
     () => ({
       search: debouncedSearch,
       page,
-      pageSize: 20,
+      pageSize,
       sortBy,
       sortDir,
       stockStatus,
     }),
-    [debouncedSearch, page, sortBy, sortDir, stockStatus],
+    [debouncedSearch, page, pageSize, sortBy, sortDir, stockStatus],
   );
 
   const query = useQuery({
@@ -106,6 +108,7 @@ export function StockListClient({ initial }: StockListClientProps) {
     queryFn: () => listStockItemsAction(filters),
     initialData:
       page === 1 &&
+      pageSize === 20 &&
       !debouncedSearch &&
       stockStatus === "ALL" &&
       sortBy === "name" &&
@@ -323,9 +326,10 @@ export function StockListClient({ initial }: StockListClientProps) {
             page={result?.page ?? page}
             pageCount={result?.pageCount ?? 1}
             total={result?.total ?? 0}
-            pageSize={result?.pageSize ?? 20}
+            pageSize={result?.pageSize ?? pageSize}
             isLoading={query.isFetching}
             onPageChange={setPage}
+            onPageSizeChange={setPageSize}
           />
         </div>
       </section>

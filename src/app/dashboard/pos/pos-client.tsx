@@ -232,6 +232,9 @@ export default function PosClient({
 
   const [search, setSearch] = useState("");
   const [productsPage, setProductsPage] = useState(1);
+  const [productsPageSize, setProductsPageSizeState] = useState(
+    initialProductsMeta.pageSize || 20,
+  );
   const debouncedSearch = useDebouncedValue(search, 250);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [accountAmount, setAccountAmount] = useState("0.00");
@@ -349,18 +352,25 @@ export default function PosClient({
     setPendingSaleDeliveryPayments,
   ] = useState<DeliveryPaymentRequest[] | null>(null);
 
+  function setProductsPageSize(next: number) {
+    setProductsPageSizeState(next);
+    setProductsPage(1);
+  }
+
   const productsQuery = useQuery({
-    queryKey: ["pos-products", debouncedSearch, productsPage],
+    queryKey: ["pos-products", debouncedSearch, productsPage, productsPageSize],
     queryFn: () =>
       searchPosProductsAction({
         search: debouncedSearch,
         page: productsPage,
-        pageSize: initialProductsMeta.pageSize,
+        pageSize: productsPageSize,
         sortBy: "name",
         sortDir: "asc",
       }),
     initialData:
-      debouncedSearch === "" && productsPage === 1
+      debouncedSearch === "" &&
+      productsPage === 1 &&
+      productsPageSize === initialProductsMeta.pageSize
         ? {
             items: initialProducts,
             total: initialProductsMeta.total,
@@ -2153,11 +2163,11 @@ export default function PosClient({
                 pageCount={productsQuery.data?.pageCount ?? 1}
                 total={productsQuery.data?.total ?? 0}
                 pageSize={
-                  productsQuery.data?.pageSize ??
-                  initialProductsMeta.pageSize
+                  productsQuery.data?.pageSize ?? productsPageSize
                 }
                 isLoading={productsQuery.isFetching}
                 onPageChange={setProductsPage}
+                onPageSizeChange={setProductsPageSize}
               />
             </section>
 

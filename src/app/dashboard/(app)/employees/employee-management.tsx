@@ -56,11 +56,13 @@ export function EmployeeManagement({ initial }: Props) {
   const {
     search,
     page,
+    pageSize,
     sortBy,
     sortDir,
     filters: baseFilters,
     debouncedSearch,
     setPage,
+    setPageSize,
     toggleSort,
     onSearchChange,
     resetPageAnd,
@@ -83,6 +85,7 @@ export function EmployeeManagement({ initial }: Props) {
     queryFn: () => listEmployeesAction(filters),
     initialData:
       page === 1 &&
+      pageSize === 20 &&
       !debouncedSearch &&
       active === "ALL" &&
       sortBy === "name" &&
@@ -267,9 +270,10 @@ export function EmployeeManagement({ initial }: Props) {
               page={result?.page ?? page}
               pageCount={result?.pageCount ?? 1}
               total={result?.total ?? 0}
-              pageSize={result?.pageSize ?? 20}
+              pageSize={result?.pageSize ?? pageSize}
               isLoading={query.isFetching}
               onPageChange={setPage}
+              onPageSizeChange={setPageSize}
             />
           </div>
         </section>
