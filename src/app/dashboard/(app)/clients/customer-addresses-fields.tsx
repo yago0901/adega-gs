@@ -1,6 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { CurrencyInput } from "@/components/ui/currency-input";
+import {
+  centsToDecimalString,
+  decimalStringToCents,
+} from "@/lib/currency";
 import { fetchAddressByCep, formatCep } from "@/lib/via-cep";
 
 export type CustomerAddressFormValue = {
@@ -291,17 +296,16 @@ export function CustomerAddressesFields({
 
               <label className="text-sm font-medium">
                 Taxa de entrega (R$) *
-                <input
-                  value={address.deliveryFee}
-                  onChange={(event) =>
+                <CurrencyInput
+                  value={decimalStringToCents(address.deliveryFee)}
+                  onValueChange={(cents) =>
                     updateAddress(index, {
-                      deliveryFee: event.target.value.replace(/[^\d.,]/g, ""),
+                      deliveryFee: centsToDecimalString(cents) || "0.00",
                     })
                   }
+                  allowZero
                   required
-                  inputMode="decimal"
                   className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3"
-                  placeholder="0,00"
                 />
               </label>
 

@@ -2,9 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import type { ListQueryInput } from "@/lib/list-query";
 import { requireModuleAccess } from "@/lib/permissions";
-import { listCustomers } from "@/modules/customers/list";
+import {
+  listCustomers,
+  type CustomerListInput,
+} from "@/modules/customers/list";
 import {
   createCustomerRecord,
   deactivateCustomerRecord,
@@ -14,7 +16,7 @@ import {
   updateCustomerRecord,
 } from "@/modules/customers/service";
 
-export async function listCustomersAction(input: ListQueryInput = {}) {
+export async function listCustomersAction(input: CustomerListInput = {}) {
   await requireModuleAccess("CUSTOMERS");
   return listCustomers(input);
 }

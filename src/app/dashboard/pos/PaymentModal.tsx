@@ -1,6 +1,11 @@
 "use client";
 
 import { useEffect } from "react";
+import { CurrencyInput } from "@/components/ui/currency-input";
+import {
+  centsToDecimalString,
+  decimalStringToCents,
+} from "@/lib/currency";
 
 const currency = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -295,17 +300,14 @@ export default function PaymentModal({
                         <option value="DEBIT_CARD">Débito</option>
                       </select>
 
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="Valor"
-                        value={payment.amount}
+                      <CurrencyInput
+                        value={decimalStringToCents(payment.amount)}
                         disabled={isSaleAwaitingConfirmation}
-                        onChange={(event) =>
+                        onValueChange={(cents) =>
                           onDeliveryPaymentChange(
                             index,
                             "amount",
-                            event.target.value,
+                            centsToDecimalString(cents),
                           )
                         }
                         className="w-28 rounded-lg border border-slate-300 p-2.5 text-sm"
@@ -330,17 +332,15 @@ export default function PaymentModal({
                     Fiado (R$)
                   </label>
 
-                  <input
+                  <CurrencyInput
                     id="deliveryAccountAmount"
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="0,00"
-                    value={accountAmount}
-                    onChange={(event) =>
+                    value={decimalStringToCents(accountAmount)}
+                    onValueChange={(cents) =>
                       onAccountAmountChange(
-                        event.target.value.replace(/[^\d.,]/g, ""),
+                        centsToDecimalString(cents) || "0.00",
                       )
                     }
+                    allowZero
                     disabled={isSaleAwaitingConfirmation}
                     className="w-full rounded-lg border border-slate-300 p-2.5 text-sm disabled:bg-slate-100"
                   />
@@ -432,13 +432,14 @@ export default function PaymentModal({
                       <option value="DEBIT_CARD">Cartão de débito</option>
                     </select>
 
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="Valor"
-                      value={payment.amount}
-                      onChange={(event) =>
-                        onPaymentChange(index, "amount", event.target.value)
+                    <CurrencyInput
+                      value={decimalStringToCents(payment.amount)}
+                      onValueChange={(cents) =>
+                        onPaymentChange(
+                          index,
+                          "amount",
+                          centsToDecimalString(cents),
+                        )
                       }
                       disabled={isSaleAwaitingConfirmation}
                       className="w-28 rounded-lg border border-slate-300 p-2.5 text-sm"
@@ -467,17 +468,15 @@ export default function PaymentModal({
                       Fiado (R$)
                     </label>
 
-                    <input
+                    <CurrencyInput
                       id="accountAmount"
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="0,00"
-                      value={accountAmount}
-                      onChange={(event) =>
+                      value={decimalStringToCents(accountAmount)}
+                      onValueChange={(cents) =>
                         onAccountAmountChange(
-                          event.target.value.replace(/[^\d.,]/g, ""),
+                          centsToDecimalString(cents) || "0.00",
                         )
                       }
+                      allowZero
                       disabled={isSaleAwaitingConfirmation}
                       className="w-full rounded-lg border border-slate-300 p-2.5 text-sm disabled:bg-slate-100"
                     />

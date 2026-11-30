@@ -1,11 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ListPagination } from "@/components/data-table/list-pagination";
 import { SortableHeader } from "@/components/data-table/sortable-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -19,6 +26,8 @@ import type { PaginatedResult } from "@/lib/list-query";
 import type { CustomerListItem } from "@/modules/customers/list";
 import { CustomerFormModal } from "./customer-form-modal";
 import { deactivateCustomer, listCustomersAction } from "./actions";
+
+type DeliveryFeeFilter = "ALL" | "ZERO";
 
 const currency = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -45,23 +54,38 @@ export function ClientsListClient({ initial }: ClientsListClientProps) {
     setModalOpen(true);
   }
 
+  const [deliveryFeeFilter, setDeliveryFeeFilter] =
+    useState<DeliveryFeeFilter>("ALL");
+
   const {
     search,
     page,
     pageSize,
     sortBy,
     sortDir,
-    filters,
     debouncedSearch,
     setPage,
     setPageSize,
     toggleSort,
     onSearchChange,
+    resetPageAnd,
   } = usePaginatedListState({
     sortBy: "name",
     sortDir: "asc",
     pageSize: 20,
   });
+
+  const filters = useMemo(
+    () => ({
+      search: debouncedSearch,
+      page,
+      pageSize,
+      sortBy,
+      sortDir,
+      deliveryFeeFilter,
+    }),
+    [debouncedSearch, page, pageSize, sortBy, sortDir, deliveryFeeFilter],
+  );
 
   const query = useQuery({
     queryKey: ["customers", filters],
@@ -70,6 +94,7 @@ export function ClientsListClient({ initial }: ClientsListClientProps) {
       page === 1 &&
       pageSize === 20 &&
       !debouncedSearch &&
+      deliveryFeeFilter === "ALL" &&
       sortBy === "name" &&
       sortDir === "asc"
         ? initial
@@ -99,12 +124,31 @@ export function ClientsListClient({ initial }: ClientsListClientProps) {
         </button>
       </div>
 
-      <Input
-        value={search}
-        onChange={(event) => onSearchChange(event.target.value)}
-        placeholder="Buscar por nome, telefone ou endereço..."
-        className="max-w-md"
-      />
+      <div className="flex flex-wrap gap-3">
+        <Input
+          value={search}
+          onChange={(event) => onSearchChange(event.target.value)}
+          placeholder="Buscar por nome, telefone ou endereço..."
+          className="max-w-md"
+        />
+
+        <Select
+          value={deliveryFeeFilter}
+          onValueChange={(value) =>
+            resetPageAnd(() =>
+              setDeliveryFeeFilter((value ?? "ALL") as DeliveryFeeFilter),
+            )
+          }
+        >
+          <SelectTrigger className="w-[200px]">
+            <SelectValue placeholder="Taxa de entrega" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">Todas as taxas</SelectItem>
+            <SelectItem value="ZERO">Taxa R$ 0,00</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
 
       {query.isFetching && (
         <p className="text-xs text-muted-foreground">Atualizando lista...</p>

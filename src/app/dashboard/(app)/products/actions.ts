@@ -9,6 +9,7 @@ import {
   countDraftProducts,
   getFirstDraftProductId,
   listDraftProducts,
+  type DraftReviewSortDir,
 } from "@/modules/products/drafts";
 import { listProducts } from "@/modules/products/list";
 import {
@@ -40,9 +41,12 @@ export async function countDraftProductsAction() {
   return countDraftProducts();
 }
 
-export async function getFirstDraftProductIdAction(afterId?: string | null) {
+export async function getFirstDraftProductIdAction(
+  afterId?: string | null,
+  sortDir: DraftReviewSortDir = "asc",
+) {
   await requireModuleAccess("PRODUCTS");
-  return getFirstDraftProductId(afterId);
+  return getFirstDraftProductId(afterId, sortDir);
 }
 
 export async function createCategory(formData: FormData) {
@@ -357,6 +361,7 @@ export async function saveProduct(formData: FormData, id?: string) {
 export async function approveAndSaveDraftProduct(
   formData: FormData,
   id: string,
+  sortDir: DraftReviewSortDir = "asc",
 ) {
   const session = await requireModuleAccess("PRODUCTS");
 
@@ -364,7 +369,7 @@ export async function approveAndSaveDraftProduct(
     await updateProductRecord(id, formData, session.user.id);
     await approveDraftProduct(id);
 
-    const nextId = await getFirstDraftProductId(id);
+    const nextId = await getFirstDraftProductId(id, sortDir);
 
     revalidatePath("/dashboard/products");
     revalidatePath("/dashboard/pos");

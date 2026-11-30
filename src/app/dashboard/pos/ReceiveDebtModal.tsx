@@ -9,6 +9,11 @@ import {
   useTransition,
 } from "react";
 
+import { CurrencyInput } from "@/components/ui/currency-input";
+import {
+  centsToDecimalString,
+  decimalStringToCents,
+} from "@/lib/currency";
 import { getCustomerOpenDebts, receiveCustomerDebtPayment } from "./customer-account-actions";
 
 type Customer = {
@@ -42,21 +47,6 @@ const currency = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
 });
-
-function parseMoneyToCents(value: string): number | null {
-  const normalized = value.trim().replace(",", ".");
-
-  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) {
-    return null;
-  }
-
-  const [integer, decimal = ""] = normalized.split(".");
-
-  return (
-    Number(integer) * 100 +
-    Number(decimal.padEnd(2, "0"))
-  );
-}
 
 export default function ReceiveDebtModal({
   customers,
@@ -98,10 +88,10 @@ export default function ReceiveDebtModal({
     );
   }, [customers, customerSearch]);
 
-  const amountToApplyCents = parseMoneyToCents(amountToApply);
+  const amountToApplyCents = decimalStringToCents(amountToApply);
 
   const paymentAmounts = payments.map((payment) =>
-    parseMoneyToCents(payment.amount),
+    decimalStringToCents(payment.amount),
   );
 
   const totalTenderedCents = paymentAmounts.reduce<number>(
@@ -112,7 +102,7 @@ export default function ReceiveDebtModal({
   const cashReceivedCents = payments.reduce((sum, payment) => {
     if (payment.paymentMethod !== "CASH") return sum;
 
-    return sum + (parseMoneyToCents(payment.amount) ?? 0);
+    return sum + (decimalStringToCents(payment.amount) ?? 0);
   }, 0);
 
   const changeAmountCents =
@@ -127,13 +117,13 @@ export default function ReceiveDebtModal({
     new Set(
       payments
         .filter((payment) => {
-          const amount = parseMoneyToCents(payment.amount);
+          const amount = decimalStringToCents(payment.amount);
           return amount !== null && amount > 0;
         })
         .map((payment) => payment.paymentMethod),
     ).size !==
     payments.filter((payment) => {
-      const amount = parseMoneyToCents(payment.amount);
+      const amount = decimalStringToCents(payment.amount);
       return amount !== null && amount > 0;
     }).length;
 
@@ -153,7 +143,7 @@ export default function ReceiveDebtModal({
     !hasDuplicatePaymentMethods &&
     payments.some(
       (payment) =>
-        (parseMoneyToCents(payment.amount) ?? 0) > 0,
+        (decimalStringToCents(payment.amount) ?? 0) > 0,
     );
 
   const handleSelectCustomer = useCallback((customer: Customer) => {
@@ -271,7 +261,7 @@ export default function ReceiveDebtModal({
 
     const normalizedPayments = payments
       .filter((payment) => {
-        const cents = parseMoneyToCents(payment.amount);
+        const cents = decimalStringToCents(payment.amount);
         return cents !== null && cents > 0;
       })
       .map((payment) => ({
@@ -457,15 +447,11 @@ export default function ReceiveDebtModal({
                 Valor que será abatido da dívida (R$)
               </label>
 
-              <input
+              <CurrencyInput
                 id="amountToApply"
-                type="text"
-                inputMode="decimal"
-                value={amountToApply}
-                onChange={(event) =>
-                  setAmountToApply(
-                    event.target.value.replace(/[^\d.,]/g, ""),
-                  )
+                value={decimalStringToCents(amountToApply)}
+                onValueChange={(cents) =>
+                  setAmountToApply(centsToDecimalString(cents))
                 }
                 disabled={isPending}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-lg font-semibold text-gray-900 outline-none focus:border-blue-500"
@@ -508,16 +494,13 @@ export default function ReceiveDebtModal({
                     <option value="DEBIT_CARD">Cartão de débito</option>
                   </select>
 
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="Valor"
-                    value={payment.amount}
-                    onChange={(event) =>
+                  <CurrencyInput
+                    value={decimalStringToCents(payment.amount)}
+                    onValueChange={(cents) =>
                       handlePaymentChange(
                         index,
                         "amount",
-                        event.target.value,
+                        centsToDecimalString(cents),
                       )
                     }
                     disabled={isPending}

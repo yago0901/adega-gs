@@ -24,8 +24,12 @@ export type CustomerListItem = {
   } | null;
 };
 
+export type CustomerListInput = ListQueryInput & {
+  deliveryFeeFilter?: "ALL" | "ZERO";
+};
+
 export async function listCustomers(
-  input: ListQueryInput = {},
+  input: CustomerListInput = {},
 ): Promise<PaginatedResult<CustomerListItem>> {
   const query = normalizeListQuery({
     ...input,
@@ -36,6 +40,14 @@ export async function listCustomers(
   const where: Prisma.CustomerWhereInput = {
     active: true,
   };
+
+  if (input.deliveryFeeFilter === "ZERO") {
+    where.addresses = {
+      some: {
+        deliveryFee: 0,
+      },
+    };
+  }
 
   if (query.search) {
     where.OR = [

@@ -19,6 +19,7 @@ import {
   getProductFormDataAction,
   saveProduct,
 } from "./actions";
+import { CurrencyFormField } from "@/components/ui/currency-form-field";
 import { ProductImageField } from "./product-image-field";
 
 type NewFormData = Awaited<ReturnType<typeof getProductFormDataAction>>;
@@ -27,11 +28,14 @@ type EditFormData = Exclude<
   { error: string }
 >;
 
+type ReviewSortDir = "asc" | "desc";
+
 type ProductFormModalProps = {
   open: boolean;
   productId: string | null;
   onOpenChange: (open: boolean) => void;
   mode?: "default" | "approval";
+  reviewSortDir?: ReviewSortDir;
   onProductIdChange?: (id: string | null) => void;
 };
 
@@ -40,6 +44,7 @@ export function ProductFormModal({
   productId,
   onOpenChange,
   mode = "default",
+  reviewSortDir = "asc",
   onProductIdChange,
 }: ProductFormModalProps) {
   const queryClient = useQueryClient();
@@ -121,7 +126,11 @@ export function ProductFormModal({
           return;
         }
 
-        const result = await approveAndSaveDraftProduct(formData, productId);
+        const result = await approveAndSaveDraftProduct(
+          formData,
+          productId,
+          reviewSortDir,
+        );
 
         if ("error" in result && result.error) {
           setError(result.error);
@@ -329,11 +338,8 @@ export function ProductFormModal({
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="text-sm font-medium">
                 Preço de venda (R$) *
-                <input
+                <CurrencyFormField
                   name="salePrice"
-                  type="number"
-                  min="0"
-                  step="0.01"
                   required
                   defaultValue={product?.salePrice ?? ""}
                   className="mt-2 w-full rounded-lg border border-slate-300 p-3"
@@ -342,11 +348,9 @@ export function ProductFormModal({
 
               <label className="text-sm font-medium">
                 Custo de compra (R$)
-                <input
+                <CurrencyFormField
                   name="purchaseCost"
-                  type="number"
-                  min="0"
-                  step="0.01"
+                  allowZero
                   defaultValue={product?.purchaseCost ?? "0"}
                   className="mt-2 w-full rounded-lg border border-slate-300 p-3"
                 />

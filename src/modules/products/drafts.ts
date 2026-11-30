@@ -80,8 +80,11 @@ export async function listDraftProducts(
   );
 }
 
+export type DraftReviewSortDir = "asc" | "desc";
+
 export async function getFirstDraftProductId(
   afterId?: string | null,
+  sortDir: DraftReviewSortDir = "asc",
 ): Promise<string | null> {
   if (afterId) {
     const current = await prisma.product.findUnique({
@@ -94,19 +97,23 @@ export async function getFirstDraftProductId(
         where: {
           active: true,
           isDraft: true,
-          name: { gt: current.name },
+          name:
+            sortDir === "asc"
+              ? { gt: current.name }
+              : { lt: current.name },
         },
-        orderBy: { name: "asc" },
+        orderBy: { name: sortDir },
         select: { id: true },
       });
 
-      if (next) return next.id;
+      // Sem “voltar ao início”: cada direção esgota o próprio lado da fila.
+      return next?.id ?? null;
     }
   }
 
   const first = await prisma.product.findFirst({
     where: { active: true, isDraft: true },
-    orderBy: { name: "asc" },
+    orderBy: { name: sortDir },
     select: { id: true },
   });
 

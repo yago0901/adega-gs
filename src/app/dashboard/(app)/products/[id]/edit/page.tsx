@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 
+import { CurrencyFormField } from "@/components/ui/currency-form-field";
 import { requireModuleAccess } from "@/lib/permissions";
 import { getEditProductPageData } from "@/modules/products/queries";
 import { updateProduct } from "../../actions";
@@ -240,11 +241,9 @@ async function EditProductContent({
 
                 <label className="text-sm font-medium">
                   Custo de compra (R$)
-                  <input
+                  <CurrencyFormField
                     name="purchaseCost"
-                    type="number"
-                    min="0"
-                    step="0.01"
+                    allowZero
                     defaultValue={purchaseCost}
                     className="mt-2 w-full rounded-lg border border-slate-300 p-3"
                   />
@@ -269,11 +268,8 @@ async function EditProductContent({
 
             <label className="block text-sm font-medium">
               Preço de venda (R$) *
-              <input
+              <CurrencyFormField
                 name="salePrice"
-                type="number"
-                min="0"
-                step="0.01"
                 required
                 defaultValue={product.salePrice.toString()}
                 className="mt-2 w-full rounded-lg border border-slate-300 p-3"

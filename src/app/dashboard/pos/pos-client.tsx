@@ -5,8 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ListPagination } from "@/components/data-table/list-pagination";
+import { CurrencyInput } from "@/components/ui/currency-input";
 import { Input } from "@/components/ui/input";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import {
+  centsToDecimalString,
+  decimalStringToCents,
+} from "@/lib/currency";
 import { getSaleCode } from "@/lib/sale-code";
 import { fetchAddressByCep, formatCep } from "@/lib/via-cep";
 import { signOut } from "@/lib/auth-client";
@@ -175,21 +180,6 @@ const emptyDeliveryAddress: DeliveryAddress = {
   deliveryFee: "0",
 };
 
-function parseMoneyToCents(value: string): number | null {
-  const normalized = value.trim().replace(",", ".");
-
-  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) {
-    return null;
-  }
-
-  const [integer, decimal = ""] = normalized.split(".");
-
-  return (
-    Number(integer) * 100 +
-    Number(decimal.padEnd(2, "0"))
-  );
-}
-
 function getTypeLabel(type: Product["type"]) {
   switch (type) {
     case "FRACTIONAL":
@@ -266,7 +256,7 @@ export default function PosClient({
     useState<DeliveryAddress | null>(null);
 
 
-  const [openingAmount, setOpeningAmount] = useState("0,00");
+  const [openingAmount, setOpeningAmount] = useState("0.00");
   const [openingError, setOpeningError] = useState("");
   const [isOpeningPending, startOpeningTransition] = useTransition();
   const [showCloseModal, setShowCloseModal] = useState(false);
@@ -431,7 +421,7 @@ export default function PosClient({
   );
 
   const deliveryFeeCents = isDelivery
-    ? parseMoneyToCents(currentDeliveryAddress?.deliveryFee ?? "0")
+    ? decimalStringToCents(currentDeliveryAddress?.deliveryFee ?? "0")
     : 0;
 
   const deliveryFeeAmount =
@@ -444,10 +434,10 @@ export default function PosClient({
   const itemsTotalCents = Math.round(itemsTotal * 100);
 
   const paymentAmountsInCents = payments.map((payment) =>
-    parseMoneyToCents(payment.amount),
+    decimalStringToCents(payment.amount),
   );
 
-  const accountAmountCents = parseMoneyToCents(accountAmount);
+  const accountAmountCents = decimalStringToCents(accountAmount);
 
   const paidTotalCents = paymentAmountsInCents.reduce<number>(
     (sum, amount) => sum + (amount ?? 0),
@@ -460,7 +450,7 @@ export default function PosClient({
   const cashReceivedCents = payments.reduce((sum, payment) => {
     if (payment.paymentMethod !== "CASH") return sum;
 
-    return sum + (parseMoneyToCents(payment.amount) ?? 0);
+    return sum + (decimalStringToCents(payment.amount) ?? 0);
   }, 0);
 
   const changeAmountCents = Math.max(
@@ -477,7 +467,7 @@ export default function PosClient({
   const changeAmount = changeAmountCents / 100;
 
   const activePayments = payments.filter((payment) => {
-    const cents = parseMoneyToCents(payment.amount);
+    const cents = decimalStringToCents(payment.amount);
     return cents !== null && cents > 0;
   });
 
@@ -488,7 +478,7 @@ export default function PosClient({
   const paidTotal = paidTotalCents / 100;
 
   const deliveryPaymentAmountsInCents = deliveryPayments.map((payment) =>
-    parseMoneyToCents(payment.amount),
+    decimalStringToCents(payment.amount),
   );
 
 
@@ -904,7 +894,7 @@ export default function PosClient({
       ? []
       : payments
         .filter((payment) => {
-          const cents = parseMoneyToCents(payment.amount);
+          const cents = decimalStringToCents(payment.amount);
           return cents !== null && cents > 0;
         })
         .map((payment) => ({
@@ -1052,7 +1042,7 @@ export default function PosClient({
   ) {
     event.preventDefault();
 
-    const feeCents = parseMoneyToCents(temporaryAddressDraft.deliveryFee);
+    const feeCents = decimalStringToCents(temporaryAddressDraft.deliveryFee);
 
     if (feeCents === null || feeCents < 0) {
       showToast(
@@ -1117,15 +1107,13 @@ export default function PosClient({
                   Dinheiro inicial (R$)
                 </label>
 
-                <input
+                <CurrencyInput
                   id="openingAmount"
-                  type="text"
-                  inputMode="decimal"
-                  value={openingAmount}
-                  onChange={(event) =>
-                    setOpeningAmount(event.target.value)
+                  value={decimalStringToCents(openingAmount)}
+                  onValueChange={(cents) =>
+                    setOpeningAmount(centsToDecimalString(cents) || "0.00")
                   }
-                  placeholder="0,00"
+                  allowZero
                   disabled={isOpeningPending}
                   className="w-full rounded-lg border border-gray-300 px-4 py-3 text-lg outline-none focus:border-blue-500"
                 />
@@ -1257,15 +1245,12 @@ export default function PosClient({
                   Valor (R$)
                 </label>
 
-                <input
+                <CurrencyInput
                   id="cashMovementAmount"
-                  type="text"
-                  inputMode="decimal"
-                  value={cashMovementAmount}
-                  onChange={(event) =>
-                    setCashMovementAmount(event.target.value)
+                  value={decimalStringToCents(cashMovementAmount)}
+                  onValueChange={(cents) =>
+                    setCashMovementAmount(centsToDecimalString(cents))
                   }
-                  placeholder="0,00"
                   disabled={isCashMovementPending}
                   required
                   className="w-full rounded-lg border border-gray-300 px-3 py-3 text-lg text-gray-900 outline-none focus:border-blue-500"
@@ -1394,15 +1379,16 @@ export default function PosClient({
                     {field.label}
                   </label>
 
-                  <input
+                  <CurrencyInput
                     id={field.id}
-                    type="text"
-                    inputMode="decimal"
-                    value={countedAmounts[field.key]}
-                    onChange={(event) =>
-                      updateCountedAmount(field.key, event.target.value)
+                    value={decimalStringToCents(countedAmounts[field.key])}
+                    onValueChange={(cents) =>
+                      updateCountedAmount(
+                        field.key,
+                        centsToDecimalString(cents) || "0.00",
+                      )
                     }
-                    placeholder="0,00"
+                    allowZero
                     required
                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                   />
@@ -2012,17 +1998,18 @@ export default function PosClient({
                 <label className="mb-1 block text-sm font-medium text-gray-700">
                   Taxa de entrega (R$) *
                 </label>
-                <input
-                  value={temporaryAddressDraft.deliveryFee}
-                  onChange={(event) =>
+                <CurrencyInput
+                  value={decimalStringToCents(
+                    temporaryAddressDraft.deliveryFee,
+                  )}
+                  onValueChange={(cents) =>
                     setTemporaryAddressDraft((current) => ({
                       ...current,
-                      deliveryFee: event.target.value.replace(/[^\d.,]/g, ""),
+                      deliveryFee: centsToDecimalString(cents) || "0.00",
                     }))
                   }
+                  allowZero
                   required
-                  inputMode="decimal"
-                  placeholder="0,00"
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
                 />
               </div>

@@ -23,6 +23,8 @@ import {
   listDraftProductsAction,
 } from "./actions";
 
+type ReviewSortDir = "asc" | "desc";
+
 const currency = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
@@ -40,6 +42,7 @@ export function ProductApprovalsClient() {
   const [reviewingProductId, setReviewingProductId] = useState<string | null>(
     null,
   );
+  const [reviewSortDir, setReviewSortDir] = useState<ReviewSortDir>("asc");
 
   const {
     search,
@@ -74,17 +77,18 @@ export function ProductApprovalsClient() {
   const items = result?.items ?? [];
   const pendingCount = countQuery.data ?? result?.total ?? 0;
 
-  function openReview(productId: string) {
+  function openReview(productId: string, sortDir: ReviewSortDir = "asc") {
+    setReviewSortDir(sortDir);
     setReviewingProductId(productId);
     setModalOpen(true);
   }
 
-  async function openNextReview() {
-    const firstId = await getFirstDraftProductIdAction();
+  async function openNextReview(sortDir: ReviewSortDir) {
+    const firstId = await getFirstDraftProductIdAction(null, sortDir);
     if (!firstId) {
       return;
     }
-    openReview(firstId);
+    openReview(firstId, sortDir);
   }
 
   function handleModalOpenChange(open: boolean) {
@@ -103,7 +107,7 @@ export function ProductApprovalsClient() {
           </h2>
           <p className="mt-1 text-sm text-slate-500">
             Revise cada produto no modal, salve para liberar à venda e siga para
-            o próximo.
+            o próximo. Com duas pessoas, uma usa A→Z e a outra Z→A.
           </p>
         </div>
 
@@ -116,10 +120,20 @@ export function ProductApprovalsClient() {
             className="bg-emerald-600 hover:bg-emerald-700"
             disabled={pendingCount === 0}
             onClick={() => {
-              void openNextReview();
+              void openNextReview("asc");
             }}
           >
-            Revisar próximo
+            Revisar A→Z
+          </Button>
+          <Button
+            type="button"
+            className="bg-emerald-600 hover:bg-emerald-700"
+            disabled={pendingCount === 0}
+            onClick={() => {
+              void openNextReview("desc");
+            }}
+          >
+            Revisar Z→A
           </Button>
         </div>
       </div>
@@ -221,6 +235,7 @@ export function ProductApprovalsClient() {
         productId={reviewingProductId}
         onOpenChange={handleModalOpenChange}
         mode="approval"
+        reviewSortDir={reviewSortDir}
         onProductIdChange={setReviewingProductId}
       />
     </div>
