@@ -1,7 +1,8 @@
-
 "use client";
 
 import { useState } from "react";
+
+import { SearchableProductSelect } from "../searchable-product-select";
 
 type StockItemOption = {
   id: string;
@@ -55,6 +56,8 @@ type Props = {
   initial?: ProductTypeFieldsInitial;
   /** Quantidades iniciais só em produto novo / aprovação. Edição usa a página Estoque. */
   showInitialQuantities?: boolean;
+  /** Em edição, exclui o próprio produto das buscas de vínculo. */
+  excludeProductId?: string;
 };
 
 type CompositionOptionState = {
@@ -130,6 +133,7 @@ export function ProductTypeFields({
   packagingParentProducts,
   initial,
   showInitialQuantities = true,
+  excludeProductId,
 }: Props) {
   const [type, setType] = useState(initial?.type ?? "STANDARD");
   const [packagingMode, setPackagingMode] = useState(
@@ -436,28 +440,26 @@ export function ProductTypeFields({
                   Se sim, selecione o produto de origem.
                 </p>
 
-                <label className="mt-4 block text-sm font-medium">
-                  Produto de origem
-                  <select
+                <div className="mt-4">
+                  <SearchableProductSelect
                     name="packagingParentProductId"
+                    label="Produto de origem"
+                    kind="packaging-parent"
                     value={packagingParentProductId}
-                    onChange={(event) => {
-                      setPackagingParentProductId(event.target.value);
+                    excludeProductId={excludeProductId}
+                    initialLabel={
+                      packagingParentProducts.find(
+                        (product) => product.id === packagingParentProductId,
+                      )?.name ?? ""
+                    }
+                    emptyOptionLabel="Não possui origem em outra embalagem"
+                    placeholder="Digite para buscar o produto de origem..."
+                    onChange={(next) => {
+                      setPackagingParentProductId(next);
                       setPackagingParentQuantity("");
                     }}
-                    className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3"
-                  >
-                    <option value="">
-                      Não possui origem em outra embalagem
-                    </option>
-
-                    {packagingParentProducts.map((product) => (
-                      <option key={product.id} value={product.id}>
-                        {product.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  />
+                </div>
 
                 {packagingParentProductId && (
                   <label className="mt-4 block text-sm font-medium">
@@ -500,27 +502,24 @@ export function ProductTypeFields({
                   </p>
                 </div>
 
-                <label className="block text-sm font-medium">
-                  Produto gerado pela embalagem
-                  <select
-                    name="packagingChildProductId"
-                    value={packagingChildProductId}
-                    onChange={(event) =>
-                      setPackagingChildProductId(event.target.value)
-                    }
-                    className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3"
-                  >
-                    <option value="">
-                      Não gera outro produto
-                    </option>
-
-                    {packagingChildProducts.map((product) => (
-                      <option key={product.id} value={product.id}>
-                        {product.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <SearchableProductSelect
+                  name="packagingChildProductId"
+                  label="Produto gerado pela embalagem"
+                  kind="packaging-child"
+                  value={packagingChildProductId}
+                  excludeProductId={excludeProductId}
+                  initialLabel={
+                    packagingChildProducts.find(
+                      (product) => product.id === packagingChildProductId,
+                    )?.name ?? ""
+                  }
+                  emptyOptionLabel="Não gera outro produto"
+                  placeholder="Digite para buscar o produto gerado..."
+                  onChange={(next) => {
+                    setPackagingChildProductId(next);
+                    if (!next) setPackagingChildQuantity("");
+                  }}
+                />
 
                 {packagingChildProductId && (
                   <label className="block text-sm font-medium">
@@ -812,32 +811,23 @@ export function ProductTypeFields({
                 key={row.id}
                 className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-[1fr_130px_auto]"
               >
-                <label className="text-sm font-medium">
-                  Produto
-                  <select
-                    name="comboProductId"
-                    required
-                    value={row.componentProductId}
-                    onChange={(event) =>
-                      updateComboRow(
-                        row.id,
-                        "componentProductId",
-                        event.target.value,
-                      )
-                    }
-                    className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3"
-                  >
-                    <option value="" disabled>
-                      Selecione
-                    </option>
-
-                    {products.map((product) => (
-                      <option key={product.id} value={product.id}>
-                        {product.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <SearchableProductSelect
+                  name="comboProductId"
+                  label="Produto"
+                  kind="combo"
+                  value={row.componentProductId}
+                  excludeProductId={excludeProductId}
+                  initialLabel={
+                    products.find(
+                      (product) => product.id === row.componentProductId,
+                    )?.name ?? ""
+                  }
+                  required
+                  placeholder="Digite para buscar produto do combo..."
+                  onChange={(next) =>
+                    updateComboRow(row.id, "componentProductId", next)
+                  }
+                />
 
                 <label className="text-sm font-medium">
                   Quantidade

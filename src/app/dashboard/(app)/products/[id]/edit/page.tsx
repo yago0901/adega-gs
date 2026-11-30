@@ -212,6 +212,7 @@ async function EditProductContent({
                 products={packagingProducts.filter(
                   (item) => item.id !== product.id,
                 )}
+                excludeProductId={product.id}
                 initialParentProductId={packagingParent?.id ?? ""}
                 initialParentQuantity={
                   packagingParent?.packagingChildQuantity?.toString() ?? ""

@@ -160,12 +160,16 @@ export default function PaymentModal({
     : remainingAmount;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      onClick={onClose}
+    >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="payment-modal-title"
         className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+        onClick={(event) => event.stopPropagation()}
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
           <div>
@@ -624,8 +628,12 @@ export default function PaymentModal({
               className="mt-4 w-full rounded-xl bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isPending
-                ? "Registrando venda..."
-                : "Finalizar venda (F9)"}
+                ? isDelivery
+                  ? "Enviando entrega..."
+                  : "Registrando venda..."
+                : isDelivery
+                  ? "Enviar entrega (F9)"
+                  : "Finalizar venda (F9)"}
             </button>
           </aside>
         </div>

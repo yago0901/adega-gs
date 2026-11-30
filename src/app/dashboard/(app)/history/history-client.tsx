@@ -588,8 +588,14 @@ export function HistoryClient({
       </section>
 
       {selectedSale && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-background p-6">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setSelectedSale(null)}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-background p-6"
+            onClick={(event) => event.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="font-mono text-lg font-bold tracking-wide text-primary">
@@ -639,8 +645,14 @@ export function HistoryClient({
       )}
 
       {selectedCredit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-xl bg-background p-6">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setSelectedCredit(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-xl bg-background p-6"
+            onClick={(event) => event.stopPropagation()}
+          >
             <div className="flex items-start justify-between">
               <h2 className="text-xl font-bold">
                 {selectedCredit.kind === "CANCELLATION_CREDIT"
@@ -676,8 +688,14 @@ export function HistoryClient({
       )}
 
       {selectedCashRegisterId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-background p-6">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setSelectedCashRegisterId(null)}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-background p-6"
+            onClick={(event) => event.stopPropagation()}
+          >
             <div className="flex items-start justify-between">
               <h2 className="text-xl font-bold">Detalhes do caixa</h2>
               <Button
@@ -692,29 +710,274 @@ export function HistoryClient({
               <p className="mt-4 text-sm text-muted-foreground">Carregando...</p>
             )}
             {cashRegisterDetailsQuery.data && (
-              <div className="mt-4 space-y-3 text-sm">
-                <p>
-                  <strong>Aberto por:</strong>{" "}
-                  {cashRegisterDetailsQuery.data.openedBy}
-                </p>
-                <p>
-                  <strong>Abertura:</strong>{" "}
-                  {currency.format(
-                    cashRegisterDetailsQuery.data.openingAmount,
+              <div className="mt-4 space-y-6 text-sm">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <p>
+                    <strong>Status:</strong>{" "}
+                    {cashRegisterDetailsQuery.data.status === "OPEN"
+                      ? "Aberto"
+                      : "Fechado"}
+                  </p>
+                  <p>
+                    <strong>Aberto por:</strong>{" "}
+                    {cashRegisterDetailsQuery.data.openedBy}
+                  </p>
+                  <p>
+                    <strong>Abertura:</strong>{" "}
+                    {new Date(
+                      cashRegisterDetailsQuery.data.openedAt,
+                    ).toLocaleString("pt-BR")}
+                  </p>
+                  {cashRegisterDetailsQuery.data.closedBy && (
+                    <p>
+                      <strong>Fechado por:</strong>{" "}
+                      {cashRegisterDetailsQuery.data.closedBy}
+                    </p>
                   )}
-                </p>
-                <p>
-                  <strong>Status:</strong>{" "}
-                  {cashRegisterDetailsQuery.data.status}
-                </p>
-                <p>
-                  <strong>Vendas na sessão:</strong>{" "}
-                  {cashRegisterDetailsQuery.data.sales.length}
-                </p>
-                <p>
-                  <strong>Movimentações:</strong>{" "}
-                  {cashRegisterDetailsQuery.data.movements.length}
-                </p>
+                  {cashRegisterDetailsQuery.data.closedAt && (
+                    <p>
+                      <strong>Fechamento:</strong>{" "}
+                      {new Date(
+                        cashRegisterDetailsQuery.data.closedAt,
+                      ).toLocaleString("pt-BR")}
+                    </p>
+                  )}
+                  <p>
+                    <strong>Valor de abertura:</strong>{" "}
+                    {currency.format(
+                      cashRegisterDetailsQuery.data.openingAmount,
+                    )}
+                  </p>
+                  {cashRegisterDetailsQuery.data.expectedAmount !== null && (
+                    <p>
+                      <strong>Esperado:</strong>{" "}
+                      {currency.format(
+                        cashRegisterDetailsQuery.data.expectedAmount,
+                      )}
+                    </p>
+                  )}
+                  {cashRegisterDetailsQuery.data.countedAmount !== null && (
+                    <p>
+                      <strong>Dinheiro contado:</strong>{" "}
+                      {currency.format(
+                        cashRegisterDetailsQuery.data.countedAmount,
+                      )}
+                    </p>
+                  )}
+                  {cashRegisterDetailsQuery.data.difference !== null && (
+                    <p>
+                      <strong>Diferença (dinheiro):</strong>{" "}
+                      {currency.format(
+                        cashRegisterDetailsQuery.data.difference,
+                      )}
+                    </p>
+                  )}
+                  {(cashRegisterDetailsQuery.data.countedByMethod.cash !==
+                    null ||
+                    cashRegisterDetailsQuery.data.countedByMethod.pix !==
+                      null ||
+                    cashRegisterDetailsQuery.data.countedByMethod.creditCard !==
+                      null ||
+                    cashRegisterDetailsQuery.data.countedByMethod.debitCard !==
+                      null) && (
+                    <div className="sm:col-span-2">
+                      <p className="font-semibold">Contagem por método</p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {[
+                          {
+                            label: "Dinheiro",
+                            value:
+                              cashRegisterDetailsQuery.data.countedByMethod
+                                .cash,
+                          },
+                          {
+                            label: "PIX",
+                            value:
+                              cashRegisterDetailsQuery.data.countedByMethod.pix,
+                          },
+                          {
+                            label: "Crédito",
+                            value:
+                              cashRegisterDetailsQuery.data.countedByMethod
+                                .creditCard,
+                          },
+                          {
+                            label: "Débito",
+                            value:
+                              cashRegisterDetailsQuery.data.countedByMethod
+                                .debitCard,
+                          },
+                        ].map((method) =>
+                          method.value !== null ? (
+                            <p key={method.label}>
+                              <strong>{method.label}:</strong>{" "}
+                              {currency.format(method.value)}
+                            </p>
+                          ) : null,
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  <p>
+                    <strong>Vendas:</strong>{" "}
+                    {cashRegisterDetailsQuery.data.completedSalesCount}
+                    {cashRegisterDetailsQuery.data.salesCount >
+                    cashRegisterDetailsQuery.data.completedSalesCount
+                      ? ` (${cashRegisterDetailsQuery.data.salesCount - cashRegisterDetailsQuery.data.completedSalesCount} cancelada(s))`
+                      : ""}
+                  </p>
+                  <p>
+                    <strong>Total vendido:</strong>{" "}
+                    {currency.format(cashRegisterDetailsQuery.data.salesTotal)}
+                  </p>
+                </div>
+
+                <section>
+                  <h3 className="mb-3 text-base font-bold">
+                    Vendas do caixa
+                  </h3>
+                  {cashRegisterDetailsQuery.data.sales.length === 0 ? (
+                    <p className="text-muted-foreground">
+                      Nenhuma venda nesta sessão.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {cashRegisterDetailsQuery.data.sales.map((sale) => {
+                        const paymentText = [
+                          ...sale.payments.map(
+                            (payment) =>
+                              `${paymentLabels[payment.paymentMethod] ?? payment.paymentMethod} (${currency.format(payment.amount)})`,
+                          ),
+                          ...(sale.accountAmount > 0
+                            ? [
+                                `Fiado (${currency.format(sale.accountAmount)})`,
+                              ]
+                            : []),
+                        ].join(", ");
+
+                        return (
+                          <div
+                            key={sale.id}
+                            className="rounded-lg border border-slate-200 p-4"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <p className="font-mono text-sm font-bold tracking-wide text-primary">
+                                  #{getSaleCode(sale.id)}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                  {new Date(sale.createdAt).toLocaleString(
+                                    "pt-BR",
+                                  )}
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                <Badge
+                                  variant={
+                                    sale.status === "CANCELLED"
+                                      ? "destructive"
+                                      : "default"
+                                  }
+                                >
+                                  {sale.status === "CANCELLED"
+                                    ? "Cancelada"
+                                    : sale.status === "PENDING_DELIVERY"
+                                      ? "Entrega pendente"
+                                      : "Concluída"}
+                                </Badge>
+                                <Badge variant="outline">
+                                  {sale.isDelivery ? "Entrega" : "Balcão"}
+                                </Badge>
+                              </div>
+                            </div>
+
+                            <div className="mt-3 grid gap-1 sm:grid-cols-2">
+                              <p>
+                                <strong>Funcionário:</strong> {sale.employee}
+                              </p>
+                              <p>
+                                <strong>Cliente:</strong>{" "}
+                                {sale.customer?.name ?? "Consumidor final"}
+                              </p>
+                              <p className="sm:col-span-2">
+                                <strong>Pagamento:</strong>{" "}
+                                {paymentText || "Não informado"}
+                              </p>
+                              {sale.cashReceived > 0 && (
+                                <p>
+                                  <strong>Recebido em dinheiro:</strong>{" "}
+                                  {currency.format(sale.cashReceived)}
+                                </p>
+                              )}
+                              {sale.changeAmount > 0 && (
+                                <p>
+                                  <strong>Troco:</strong>{" "}
+                                  {currency.format(sale.changeAmount)}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="mt-3">
+                              <p className="font-medium">Itens</p>
+                              <ul className="mt-1 space-y-1 text-muted-foreground">
+                                {sale.items.map((item) => (
+                                  <li key={item.id}>
+                                    {item.productName} × {item.quantity} —{" "}
+                                    {currency.format(item.total)}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+
+                            <p className="mt-3 text-right text-base font-bold">
+                              Total: {currency.format(sale.total)}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+
+                {cashRegisterDetailsQuery.data.movements.length > 0 && (
+                  <section>
+                    <h3 className="mb-3 text-base font-bold">
+                      Movimentações manuais
+                    </h3>
+                    <div className="space-y-2">
+                      {cashRegisterDetailsQuery.data.movements.map(
+                        (movement) => (
+                          <div
+                            key={movement.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2"
+                          >
+                            <div>
+                              <p className="font-medium">
+                                {movement.type === "SUPPLY"
+                                  ? "Suprimento"
+                                  : movement.type === "WITHDRAWAL"
+                                    ? "Sangria"
+                                    : movement.type}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {new Date(movement.createdAt).toLocaleString(
+                                  "pt-BR",
+                                )}{" "}
+                                · {movement.employee}
+                                {movement.description
+                                  ? ` · ${movement.description}`
+                                  : ""}
+                              </p>
+                            </div>
+                            <p className="font-semibold">
+                              {currency.format(movement.amount)}
+                            </p>
+                          </div>
+                        ),
+                      )}
+                    </div>
+                  </section>
+                )}
               </div>
             )}
           </div>

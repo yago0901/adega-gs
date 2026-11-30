@@ -72,12 +72,37 @@ export type CashMovementResult =
   | { success: true; movementId: string; balance: string }
   | { success: false; error: string };
 
+export type CashCloseCountedAmounts = {
+  cash: string;
+  pix: string;
+  creditCard: string;
+  debitCard: string;
+};
+
 export type CloseCashRegisterResult =
   | {
       success: true;
       expectedAmount: string;
       countedAmount: string;
       difference: string;
+      countedByMethod: {
+        cash: string;
+        pix: string;
+        creditCard: string;
+        debitCard: string;
+      };
+      expectedByMethod: {
+        cash: string;
+        pix: string;
+        creditCard: string;
+        debitCard: string;
+      };
+      differenceByMethod: {
+        cash: string;
+        pix: string;
+        creditCard: string;
+        debitCard: string;
+      };
       paymentTotals: {
         cash: string;
         pix: string;

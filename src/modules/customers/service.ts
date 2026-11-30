@@ -67,24 +67,17 @@ export function parseCustomerAddresses(formData: FormData): CustomerAddressInput
       .replace(",", ".");
     const isDefault = Boolean(address.isDefault);
 
-    if (
-      !zipCode ||
-      !street ||
-      !number ||
-      !neighborhood ||
-      !city ||
-      !state
-    ) {
+    if (!street || !number || !neighborhood) {
       throw new Error(
-        `Preencha todos os campos obrigatórios do endereço ${index + 1}.`,
+        `Preencha rua, número e bairro do endereço ${index + 1}.`,
       );
     }
 
-    if (zipCode.length !== 8) {
+    if (zipCode && zipCode.length !== 8) {
       throw new Error(`Informe um CEP válido no endereço ${index + 1}.`);
     }
 
-    if (state.length !== 2) {
+    if (state && state.length !== 2) {
       throw new Error(
         `Informe a UF com duas letras no endereço ${index + 1}.`,
       );

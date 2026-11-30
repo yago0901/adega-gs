@@ -443,11 +443,17 @@ model CashRegister {
   id     String             @id @default(cuid())
   status CashRegisterStatus @default(OPEN)
 
-  // Valores do caixa
+  // Valores do caixa (dinheiro físico na gaveta)
   openingAmount  Decimal  @db.Decimal(12, 2)
   expectedAmount Decimal? @db.Decimal(12, 2)
   countedAmount  Decimal? @db.Decimal(12, 2)
   difference     Decimal? @db.Decimal(12, 2)
+
+  // Contagem informada no fechamento por método
+  countedCash       Decimal? @db.Decimal(12, 2)
+  countedPix        Decimal? @db.Decimal(12, 2)
+  countedCreditCard Decimal? @db.Decimal(12, 2)
+  countedDebitCard  Decimal? @db.Decimal(12, 2)
 
   // Datas
   openedAt DateTime  @default(now())

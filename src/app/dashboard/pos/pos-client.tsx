@@ -7,7 +7,10 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ListPagination } from "@/components/data-table/list-pagination";
 import { Input } from "@/components/ui/input";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { getSaleCode } from "@/lib/sale-code";
 import { fetchAddressByCep, formatCep } from "@/lib/via-cep";
+import { signOut } from "@/lib/auth-client";
+import { pushPosToast } from "./pos-toast";
 import {
   finalizeSale,
   openCashRegister,
@@ -231,9 +234,14 @@ export default function PosClient({
   const [productsPage, setProductsPage] = useState(1);
   const debouncedSearch = useDebouncedValue(search, 250);
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [message, setMessage] = useState("");
-  const [saleError, setSaleError] = useState("");
   const [accountAmount, setAccountAmount] = useState("0.00");
+
+  function showToast(
+    text: string,
+    tone: "success" | "error" = "success",
+  ) {
+    pushPosToast(text, tone);
+  }
   const [payments, setPayments] = useState<SalePaymentRequest[]>([
     {
       paymentMethod: "CASH",
@@ -259,7 +267,12 @@ export default function PosClient({
   const [openingError, setOpeningError] = useState("");
   const [isOpeningPending, startOpeningTransition] = useTransition();
   const [showCloseModal, setShowCloseModal] = useState(false);
-  const [countedAmount, setCountedAmount] = useState("");
+  const [countedAmounts, setCountedAmounts] = useState({
+    cash: "",
+    pix: "",
+    creditCard: "",
+    debitCard: "",
+  });
   const [closingError, setClosingError] = useState("");
   const [isClosingPending, startClosingTransition] = useTransition();
 
@@ -281,6 +294,24 @@ export default function PosClient({
     expectedAmount: string;
     countedAmount: string;
     difference: string;
+    countedByMethod: {
+      cash: string;
+      pix: string;
+      creditCard: string;
+      debitCard: string;
+    };
+    expectedByMethod: {
+      cash: string;
+      pix: string;
+      creditCard: string;
+      debitCard: string;
+    };
+    differenceByMethod: {
+      cash: string;
+      pix: string;
+      creditCard: string;
+      debitCard: string;
+    };
     paymentTotals: {
       cash: string;
       pix: string;
@@ -563,11 +594,9 @@ export default function PosClient({
       product.type !== "FRACTIONAL" &&
       !product.canOpenFromPackaging
     ) {
-      setMessage("Este produto está sem estoque suficiente.");
+      showToast("Este produto está sem estoque suficiente.", "error");
       return;
     }
-
-    setMessage("");
 
     setCart((current) => {
       if (product.type === "FRACTIONAL") {
@@ -709,7 +738,7 @@ export default function PosClient({
             setPendingSaleDeliveryPayments(null);
           }
 
-          setSaleError(result.error);
+          showToast(result.error, "error");
           return;
         }
 
@@ -725,6 +754,12 @@ export default function PosClient({
           setPendingSaleDeliveryPayments(saleDeliveryPayments);
           return;
         }
+
+        showToast(
+          `Venda #${getSaleCode(result.saleId)} registrada — ${currency.format(
+            Number(result.total),
+          )}`,
+        );
 
         setPendingOpenings([]);
         setPendingSaleItems(null);
@@ -748,20 +783,13 @@ export default function PosClient({
         setPendingSaleIsDelivery(false);
         setPendingSaleDeliveryAddress(null);
         setPendingSaleDeliveryPayments(null);
-
         setDeliveryPayments([]);
         setIsDelivery(false);
         setTemporaryAddress(null);
         setShowPaymentModal(false);
         setShowDeliverySetupModal(false);
-
-        setMessage(
-          `Venda ${result.saleId} registrada! Total: ${currency.format(
-            Number(result.total),
-          )}`,
-        );
       } catch {
-        setSaleError("Não foi possível finalizar a venda. Tente novamente.");
+        showToast("Não foi possível finalizar a venda. Tente novamente.", "error");
       }
     });
   }
@@ -846,16 +874,13 @@ export default function PosClient({
   function handleFinalize() {
     if (cart.length === 0 || isPending) return;
 
-    setMessage("");
-    setSaleError("");
-
     if (isDelivery && !currentDeliveryAddress) {
-      setSaleError("Informe um endereço válido para a entrega.");
+      showToast("Informe um endereço válido para a entrega.", "error");
       return;
     }
 
     if (isDelivery && deliveryFeeCents === null) {
-      setSaleError("Informe uma taxa de entrega válida.");
+      showToast("Informe uma taxa de entrega válida.", "error");
       return;
     }
 
@@ -899,7 +924,7 @@ export default function PosClient({
     setClosingError("");
 
     startClosingTransition(async () => {
-      const result = await closeCashRegister(countedAmount);
+      const result = await closeCashRegister(countedAmounts);
 
       if (!result.success) {
         setClosingError(result.error);
@@ -910,6 +935,9 @@ export default function PosClient({
         expectedAmount: result.expectedAmount,
         countedAmount: result.countedAmount,
         difference: result.difference,
+        countedByMethod: result.countedByMethod,
+        expectedByMethod: result.expectedByMethod,
+        differenceByMethod: result.differenceByMethod,
         paymentTotals: result.paymentTotals,
         debtPaymentTotals: result.debtPaymentTotals,
       });
@@ -918,11 +946,22 @@ export default function PosClient({
     });
   }
 
+  function updateCountedAmount(
+    field: keyof typeof countedAmounts,
+    value: string,
+  ) {
+    setCountedAmounts((current) => ({
+      ...current,
+      [field]: value,
+    }));
+  }
+
+  const hasAllCountedAmounts = Object.values(countedAmounts).every((value) =>
+    value.trim(),
+  );
+
   function handleConfirmOpenings() {
     if (!pendingSaleItems || isPending) return;
-
-    setMessage("");
-    setSaleError("");
 
     if (!pendingSalePayments) return;
 
@@ -949,7 +988,7 @@ export default function PosClient({
     setPendingSaleIsDelivery(false);
     setPendingSaleDeliveryAddress(null);
     setPendingSaleDeliveryPayments(null);
-    setMessage("Abertura de estoque cancelada. A venda não foi realizada.");
+    showToast("Abertura de estoque cancelada. A venda não foi realizada.", "error");
   }
 
   function handleOpenCashMovement(type: "SUPPLY" | "WITHDRAWAL") {
@@ -985,8 +1024,8 @@ export default function PosClient({
         setCashMovementAmount("");
         setCashMovementDescription("");
 
-        setMessage(
-          `${cashMovementType === "SUPPLY" ? "Suprimento" : "Sangria"} registrado com sucesso! Saldo físico: ${currency.format(Number(result.balance))}`,
+        showToast(
+          `${cashMovementType === "SUPPLY" ? "Suprimento" : "Sangria"} registrado! Saldo: ${currency.format(Number(result.balance))}`,
         );
 
         router.refresh();
@@ -1006,11 +1045,13 @@ export default function PosClient({
     const feeCents = parseMoneyToCents(temporaryAddressDraft.deliveryFee);
 
     if (feeCents === null || feeCents < 0) {
-      setSaleError("Informe uma taxa de entrega válida no endereço temporário.");
+      showToast(
+        "Informe uma taxa de entrega válida no endereço temporário.",
+        "error",
+      );
       return;
     }
 
-    setSaleError("");
     setTemporaryAddress({
       ...temporaryAddressDraft,
       deliveryFee: temporaryAddressDraft.deliveryFee.trim().replace(",", "."),
@@ -1094,29 +1135,87 @@ export default function PosClient({
                 {isOpeningPending ? "Abrindo caixa..." : "Abrir caixa"}
               </button>
             </form>
+
+            {showBackToDashboard ? (
+              <Link
+                href="/dashboard"
+                className="mt-4 flex w-full items-center justify-center rounded-lg border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                ← Voltar ao painel
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={async () => {
+                  await signOut();
+                  router.replace("/");
+                  router.refresh();
+                }}
+                className="mt-4 w-full rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-800"
+              >
+                Sair
+              </button>
+            )}
           </div>
         </div>
       )}
       {!cashRegister && !canManageCashRegister && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-center">
-          <h2 className="font-semibold text-amber-800">
-            Caixa fechado
-          </h2>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cash-register-closed-title"
+            className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl"
+          >
+            <h2
+              id="cash-register-closed-title"
+              className="text-xl font-bold text-gray-900"
+            >
+              Caixa fechado
+            </h2>
 
-          <p className="mt-2 text-sm text-amber-700">
-            Aguardando a abertura do caixa por um funcionário autorizado.
-            Você poderá registrar vendas assim que o caixa estiver aberto.
-          </p>
+            <p className="mt-2 text-sm text-gray-600">
+              Aguardando a abertura do caixa por um funcionário autorizado.
+              Você poderá registrar vendas assim que o caixa estiver aberto.
+            </p>
+
+            <div className="mt-6">
+              {showBackToDashboard ? (
+                <Link
+                  href="/dashboard"
+                  className="flex w-full items-center justify-center rounded-lg border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                  ← Voltar ao painel
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await signOut();
+                    router.replace("/");
+                    router.refresh();
+                  }}
+                  className="w-full rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-800"
+                >
+                  Sair
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
       {showCashMovementModal && canManageCashRegister && cashRegister && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setShowCashMovementModal(false)}
+        >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="cash-movement-title"
             className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
           >
             <h2
               id="cash-movement-title"
@@ -1229,14 +1328,21 @@ export default function PosClient({
       )}
 
       {showCloseModal && canManageCashRegister && cashRegister && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setShowCloseModal(false)}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
             <h2 className="text-xl font-bold text-gray-900">
               Fechar caixa
             </h2>
 
             <p className="mt-2 text-sm text-gray-600">
-              Informe o valor total em dinheiro que você contou na gaveta.
+              Conte e informe o valor de cada forma de pagamento antes de
+              fechar o caixa.
             </p>
 
             <form
@@ -1246,25 +1352,52 @@ export default function PosClient({
               }}
               className="mt-5 space-y-4"
             >
-              <div>
-                <label
-                  htmlFor="countedAmount"
-                  className="mb-1 block text-sm font-medium text-gray-700"
-                >
-                  Dinheiro contado (R$)
-                </label>
+              {(
+                [
+                  {
+                    key: "cash" as const,
+                    id: "countedCash",
+                    label: "Dinheiro na gaveta (R$)",
+                  },
+                  {
+                    key: "pix" as const,
+                    id: "countedPix",
+                    label: "PIX (R$)",
+                  },
+                  {
+                    key: "creditCard" as const,
+                    id: "countedCreditCard",
+                    label: "Cartão de crédito (R$)",
+                  },
+                  {
+                    key: "debitCard" as const,
+                    id: "countedDebitCard",
+                    label: "Cartão de débito (R$)",
+                  },
+                ] as const
+              ).map((field) => (
+                <div key={field.key}>
+                  <label
+                    htmlFor={field.id}
+                    className="mb-1 block text-sm font-medium text-gray-700"
+                  >
+                    {field.label}
+                  </label>
 
-                <input
-                  id="countedAmount"
-                  type="text"
-                  inputMode="decimal"
-                  value={countedAmount}
-                  onChange={(event) => setCountedAmount(event.target.value)}
-                  placeholder="0,00"
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                  required
-                />
-              </div>
+                  <input
+                    id={field.id}
+                    type="text"
+                    inputMode="decimal"
+                    value={countedAmounts[field.key]}
+                    onChange={(event) =>
+                      updateCountedAmount(field.key, event.target.value)
+                    }
+                    placeholder="0,00"
+                    required
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  />
+                </div>
+              ))}
 
               {closingError && (
                 <p className="text-sm text-red-600">
@@ -1284,7 +1417,7 @@ export default function PosClient({
 
                 <button
                   type="submit"
-                  disabled={isClosingPending || !countedAmount.trim()}
+                  disabled={isClosingPending || !hasAllCountedAmounts}
                   className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {isClosingPending ? "Fechando..." : "Confirmar fechamento"}
@@ -1295,8 +1428,14 @@ export default function PosClient({
         </div>
       )}
       {closeSummary && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setCloseSummary(null)}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
             <h2 className="text-xl font-bold text-gray-900">
               Caixa fechado!
             </h2>
@@ -1385,58 +1524,88 @@ export default function PosClient({
                 </div>
               </div>
 
-              <div className="flex justify-between gap-4">
-                <span className="text-sm text-gray-600">
-                  Dinheiro esperado
-                </span>
-                <strong>
-                  {Number(closeSummary.expectedAmount).toLocaleString("pt-BR", {
-                    style: "currency",
-                    currency: "BRL",
-                  })}
-                </strong>
-              </div>
+              <div className="space-y-2 border-t border-gray-200 pt-3">
+                <h3 className="text-sm font-semibold text-gray-800">
+                  Conferência por forma de pagamento
+                </h3>
 
-              <div className="flex justify-between gap-4">
-                <span className="text-sm text-gray-600">
-                  Dinheiro contado
-                </span>
-                <strong>
-                  {Number(closeSummary.countedAmount).toLocaleString("pt-BR", {
-                    style: "currency",
-                    currency: "BRL",
-                  })}
-                </strong>
-              </div>
-
-              <div className="border-t border-gray-200 pt-3">
-                <div className="flex justify-between gap-4">
-                  <span className="text-sm font-semibold text-gray-700">
-                    Diferença
-                  </span>
-                  <strong
-                    className={
-                      Number(closeSummary.difference) === 0
-                        ? "text-green-600"
-                        : Number(closeSummary.difference) > 0
-                          ? "text-blue-600"
-                          : "text-red-600"
-                    }
+                {(
+                  [
+                    {
+                      label: "Dinheiro",
+                      expected: closeSummary.expectedByMethod.cash,
+                      counted: closeSummary.countedByMethod.cash,
+                      difference: closeSummary.differenceByMethod.cash,
+                    },
+                    {
+                      label: "PIX",
+                      expected: closeSummary.expectedByMethod.pix,
+                      counted: closeSummary.countedByMethod.pix,
+                      difference: closeSummary.differenceByMethod.pix,
+                    },
+                    {
+                      label: "Crédito",
+                      expected: closeSummary.expectedByMethod.creditCard,
+                      counted: closeSummary.countedByMethod.creditCard,
+                      difference: closeSummary.differenceByMethod.creditCard,
+                    },
+                    {
+                      label: "Débito",
+                      expected: closeSummary.expectedByMethod.debitCard,
+                      counted: closeSummary.countedByMethod.debitCard,
+                      difference: closeSummary.differenceByMethod.debitCard,
+                    },
+                  ] as const
+                ).map((method) => (
+                  <div
+                    key={method.label}
+                    className="rounded-lg border border-gray-200 bg-white p-3"
                   >
-                    {Number(closeSummary.difference) > 0 ? "+" : ""}
-                    {Number(closeSummary.difference).toLocaleString("pt-BR", {
-                      style: "currency",
-                      currency: "BRL",
-                    })}
-                  </strong>
-                </div>
-                <p className="mt-1 text-xs text-gray-500">
-                  {Number(closeSummary.difference) > 0
-                    ? "Sobra no caixa"
-                    : Number(closeSummary.difference) < 0
-                      ? "Falta no caixa"
-                      : "Caixa sem diferença"}
-                </p>
+                    <p className="text-sm font-semibold text-gray-800">
+                      {method.label}
+                    </p>
+                    <div className="mt-2 space-y-1">
+                      <div className="flex justify-between gap-4 text-sm">
+                        <span className="text-gray-600">Esperado</span>
+                        <strong>
+                          {Number(method.expected).toLocaleString("pt-BR", {
+                            style: "currency",
+                            currency: "BRL",
+                          })}
+                        </strong>
+                      </div>
+                      <div className="flex justify-between gap-4 text-sm">
+                        <span className="text-gray-600">Contado</span>
+                        <strong>
+                          {Number(method.counted).toLocaleString("pt-BR", {
+                            style: "currency",
+                            currency: "BRL",
+                          })}
+                        </strong>
+                      </div>
+                      <div className="flex justify-between gap-4 border-t border-gray-100 pt-1 text-sm">
+                        <span className="font-medium text-gray-700">
+                          Diferença
+                        </span>
+                        <strong
+                          className={
+                            Number(method.difference) === 0
+                              ? "text-green-600"
+                              : Number(method.difference) > 0
+                                ? "text-blue-600"
+                                : "text-red-600"
+                          }
+                        >
+                          {Number(method.difference) > 0 ? "+" : ""}
+                          {Number(method.difference).toLocaleString("pt-BR", {
+                            style: "currency",
+                            currency: "BRL",
+                          })}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -1544,7 +1713,12 @@ export default function PosClient({
                 <button
                   type="button"
                   onClick={() => {
-                    setCountedAmount("");
+                    setCountedAmounts({
+                      cash: "",
+                      pix: "",
+                      creditCard: "",
+                      debitCard: "",
+                    });
                     setClosingError("");
                     setShowCloseModal(true);
                   }}
@@ -1561,24 +1735,6 @@ export default function PosClient({
       </header>
 
       <div className="space-y-6 p-4 md:p-6">
-      {message && (
-        <div
-          role="status"
-          className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700"
-        >
-          {message}
-        </div>
-      )}
-
-      {saleError && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-medium text-red-700"
-        >
-          {saleError}
-        </div>
-      )}
-
       <OpeningConfirmationModal
         openings={pendingOpenings}
         isPending={isPending}
@@ -1652,12 +1808,16 @@ export default function PosClient({
       />
 
       {showTemporaryAddressModal && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setShowTemporaryAddressModal(false)}
+        >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="temporary-address-title"
             className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
           >
             <h2
               id="temporary-address-title"
@@ -1885,10 +2045,11 @@ export default function PosClient({
           onSuccess={(result) => {
             setShowReceiveDebtModal(false);
 
-            setMessage(
-              `Recebimento de ${currency.format(Number(result.amountPaid))} registrado com sucesso!${Number(result.changeAmount) > 0
-                ? ` Troco: ${currency.format(Number(result.changeAmount))}`
-                : ""
+            showToast(
+              `Recebimento de ${currency.format(Number(result.amountPaid))} registrado!${
+                Number(result.changeAmount) > 0
+                  ? ` Troco: ${currency.format(Number(result.changeAmount))}`
+                  : ""
               }`,
             );
 
@@ -2413,10 +2574,7 @@ export default function PosClient({
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setSaleError("");
-                    setShowPaymentModal(true);
-                  }}
+                  onClick={() => setShowPaymentModal(true)}
                   disabled={
                     cart.length === 0 ||
                     isPending ||

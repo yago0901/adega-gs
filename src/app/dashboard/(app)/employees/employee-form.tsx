@@ -11,6 +11,7 @@ const modules = [
   { value: "HISTORY", label: "Histórico" },
   { value: "CUSTOMERS", label: "Clientes" },
   { value: "FIADOS", label: "Fiados" },
+  { value: "MOTOBOYS", label: "Motoboys" },
   { value: "EMPLOYEES", label: "Funcionários" },
   { value: "FINANCE", label: "Financeiro" },
 ] as const;
@@ -125,17 +126,6 @@ export function EmployeeForm({
       )}
 
       <section>
-        <div className="mb-5">
-          <h3 className="text-sm font-semibold text-slate-800">
-            Dados de acesso
-          </h3>
-          <p className="mt-1 text-xs text-slate-500">
-            {isEditing
-              ? "Atualize os dados de acesso do funcionário."
-              : "Informe os dados que o funcionário utilizará para entrar no sistema."}
-          </p>
-        </div>
-
         <div className="grid gap-5 sm:grid-cols-2">
           <div>
             <label className="mb-2 block text-sm font-medium text-slate-700">
@@ -206,28 +196,21 @@ export function EmployeeForm({
       <div className="border-t border-slate-100" />
 
       <section>
-        <div className="mb-4">
-          <div className="flex items-center justify-between gap-3">
-            <h3 className="text-sm font-semibold text-slate-800">
-              Permissões de acesso
-            </h3>
-            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-500">
-              Obrigatório
-            </span>
-          </div>
-          <p className="mt-1 text-xs text-slate-500">
-            Selecione os módulos disponíveis para este funcionário.
-          </p>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h3 className="text-sm font-semibold text-slate-800">
+            Módulos *
+          </h3>
+          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-500">
+            Obrigatório
+          </span>
         </div>
 
         <div>
-          <p className="mb-2 text-sm font-medium text-slate-700">Módulos *</p>
-
           <div
             role="listbox"
             aria-multiselectable="true"
             aria-label="Módulos"
-            className="overflow-hidden rounded-lg border border-slate-200 bg-white"
+            className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3"
           >
             {modules.map((module) => {
               const selected = selectedModules.includes(module.value);
@@ -239,13 +222,13 @@ export function EmployeeForm({
                   role="option"
                   aria-selected={selected}
                   onClick={() => toggleModule(module.value)}
-                  className={`flex w-full items-center justify-between gap-3 border-b border-slate-100 px-3.5 py-2.5 text-left text-sm last:border-b-0 transition ${
+                  className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-sm transition ${
                     selected
-                      ? "bg-emerald-50 font-medium text-emerald-800"
-                      : "text-slate-700 hover:bg-slate-50"
+                      ? "border-emerald-300 bg-emerald-50 font-medium text-emerald-800"
+                      : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
                   }`}
                 >
-                  <span>{module.label}</span>
+                  <span className="truncate">{module.label}</span>
                   <span
                     className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ${
                       selected

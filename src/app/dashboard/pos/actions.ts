@@ -41,9 +41,14 @@ export async function openCashRegister(openingAmount: string) {
   return result;
 }
 
-export async function closeCashRegister(countedAmount: string) {
-    const session = await requireCashRegisterManagement();
-  const result = await closeCashRegisterRecord(countedAmount, session.user.id);
+export async function closeCashRegister(countedAmounts: {
+  cash: string;
+  pix: string;
+  creditCard: string;
+  debitCard: string;
+}) {
+  const session = await requireCashRegisterManagement();
+  const result = await closeCashRegisterRecord(countedAmounts, session.user.id);
   if (result.success) {
     revalidatePath("/dashboard/pos");
     revalidatePath("/dashboard/history");

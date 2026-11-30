@@ -293,6 +293,7 @@ export function ProductFormModal({
               packagingChildProducts={formOptions.packagingChildProducts}
               packagingParentProducts={formOptions.packagingParentProducts}
               showInitialQuantities={showInitialQuantities}
+              excludeProductId={product?.id}
               initial={
                 product
                   ? {

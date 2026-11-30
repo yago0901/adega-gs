@@ -12,6 +12,7 @@ export const availableEmployeeModules = [
   "HISTORY",
   "CUSTOMERS",
   "FIADOS",
+  "MOTOBOYS",
 ] as const;
 
 export type EmployeeModule = (typeof availableEmployeeModules)[number];

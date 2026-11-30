@@ -3,10 +3,40 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import type {
+  CashCloseCountedAmounts,
   CashMovementResult,
   CloseCashRegisterResult,
   OpenCashRegisterResult,
 } from "./types";
+
+function parseCountedAmount(
+  value: string,
+  label: string,
+): { ok: true; amount: Prisma.Decimal } | { ok: false; error: string } {
+  const normalized = value.trim().replace(",", ".");
+
+  if (!normalized) {
+    return { ok: true, amount: new Prisma.Decimal(0) };
+  }
+
+  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) {
+    return {
+      ok: false,
+      error: `Informe um valor válido para ${label}.`,
+    };
+  }
+
+  const amount = new Prisma.Decimal(normalized);
+
+  if (amount.gt("9999999999.99")) {
+    return {
+      ok: false,
+      error: `O valor contado de ${label} é muito alto.`,
+    };
+  }
+
+  return { ok: true, amount };
+}
 
 export async function lockOpenCashRegister(
   tx: Prisma.TransactionClient,
@@ -176,27 +206,29 @@ export async function openCashRegisterRecord(
 }
 
 export async function closeCashRegisterRecord(
-  countedAmount: string,
+  countedAmounts: CashCloseCountedAmounts,
   userId: string,
 ): Promise<CloseCashRegisterResult> {
   try {
-    const normalizedAmount = countedAmount.trim().replace(",", ".");
+    const parsedCash = parseCountedAmount(countedAmounts.cash, "dinheiro");
+    if (!parsedCash.ok) return { success: false, error: parsedCash.error };
 
-    if (!/^\d+(\.\d{1,2})?$/.test(normalizedAmount)) {
-      return {
-        success: false,
-        error: "Informe um valor contado válido.",
-      };
-    }
+    const parsedPix = parseCountedAmount(countedAmounts.pix, "PIX");
+    if (!parsedPix.ok) return { success: false, error: parsedPix.error };
 
-    const counted = new Prisma.Decimal(normalizedAmount);
+    const parsedCredit = parseCountedAmount(
+      countedAmounts.creditCard,
+      "crédito",
+    );
+    if (!parsedCredit.ok) return { success: false, error: parsedCredit.error };
 
-    if (counted.gt("9999999999.99")) {
-      return {
-        success: false,
-        error: "O valor contado é muito alto.",
-      };
-    }
+    const parsedDebit = parseCountedAmount(countedAmounts.debitCard, "débito");
+    if (!parsedDebit.ok) return { success: false, error: parsedDebit.error };
+
+    const countedCash = parsedCash.amount;
+    const countedPix = parsedPix.amount;
+    const countedCreditCard = parsedCredit.amount;
+    const countedDebitCard = parsedDebit.amount;
 
     const result = await prisma.$transaction(
       async (tx) => {
@@ -315,13 +347,20 @@ export async function closeCashRegisterRecord(
           },
         });
 
-        const expected = cashRegister.openingAmount
+        const expectedCash = cashRegister.openingAmount
           .plus(cashTotal)
           .plus(debtCashTotal)
           .plus(supplies._sum.amount ?? 0)
           .minus(withdrawals._sum.amount ?? 0);
 
-        const difference = counted.minus(expected);
+        const expectedPix = pixTotal.plus(debtPixTotal);
+        const expectedCreditCard = creditCardTotal.plus(debtCreditCardTotal);
+        const expectedDebitCard = debitCardTotal.plus(debtDebitCardTotal);
+
+        const differenceCash = countedCash.minus(expectedCash);
+        const differencePix = countedPix.minus(expectedPix);
+        const differenceCreditCard = countedCreditCard.minus(expectedCreditCard);
+        const differenceDebitCard = countedDebitCard.minus(expectedDebitCard);
 
         const updated = await tx.cashRegister.updateMany({
           where: {
@@ -330,9 +369,13 @@ export async function closeCashRegisterRecord(
           },
           data: {
             status: "CLOSED",
-            expectedAmount: expected,
-            countedAmount: counted,
-            difference,
+            expectedAmount: expectedCash,
+            countedAmount: countedCash,
+            difference: differenceCash,
+            countedCash,
+            countedPix,
+            countedCreditCard,
+            countedDebitCard,
             closedAt: new Date(),
             closedById: userId,
           },
@@ -343,9 +386,27 @@ export async function closeCashRegisterRecord(
         }
 
         return {
-          expectedAmount: expected.toString(),
-          countedAmount: counted.toString(),
-          difference: difference.toString(),
+          expectedAmount: expectedCash.toString(),
+          countedAmount: countedCash.toString(),
+          difference: differenceCash.toString(),
+          countedByMethod: {
+            cash: countedCash.toString(),
+            pix: countedPix.toString(),
+            creditCard: countedCreditCard.toString(),
+            debitCard: countedDebitCard.toString(),
+          },
+          expectedByMethod: {
+            cash: expectedCash.toString(),
+            pix: expectedPix.toString(),
+            creditCard: expectedCreditCard.toString(),
+            debitCard: expectedDebitCard.toString(),
+          },
+          differenceByMethod: {
+            cash: differenceCash.toString(),
+            pix: differencePix.toString(),
+            creditCard: differenceCreditCard.toString(),
+            debitCard: differenceDebitCard.toString(),
+          },
           paymentTotals: {
             cash: cashTotal.toString(),
             pix: pixTotal.toString(),

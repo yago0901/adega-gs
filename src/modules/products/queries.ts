@@ -45,6 +45,7 @@ export async function listStandardSupplyProductsWithPackagingMeta() {
   return prisma.product.findMany({
     where: {
       active: true,
+      isDraft: false,
       type: { in: ["STANDARD", "SUPPLY"] },
       stockItemId: { not: null },
     },
@@ -170,6 +171,7 @@ export async function listStandardSupplyProductsForCombo() {
   return prisma.product.findMany({
     where: {
       active: true,
+      isDraft: false,
       type: { in: ["STANDARD", "SUPPLY"] },
       stockItemId: { not: null },
     },
@@ -179,6 +181,69 @@ export async function listStandardSupplyProductsForCombo() {
       name: true,
     },
   });
+}
+
+export type ProductFormLinkSearchKind =
+  | "packaging-parent"
+  | "packaging-child"
+  | "combo";
+
+export type ProductFormLinkSearchItem = {
+  id: string;
+  name: string;
+};
+
+export async function searchProductsForFormLink(
+  kind: ProductFormLinkSearchKind,
+  search: string,
+  options?: {
+    excludeProductId?: string;
+    take?: number;
+  },
+): Promise<ProductFormLinkSearchItem[]> {
+  const term = search.trim();
+  const take = options?.take ?? 20;
+  const excludeProductId = options?.excludeProductId;
+
+  const products = await prisma.product.findMany({
+    where: {
+      active: true,
+      isDraft: false,
+      type: { in: ["STANDARD", "SUPPLY"] },
+      stockItemId: { not: null },
+      ...(excludeProductId ? { id: { not: excludeProductId } } : {}),
+      ...(term
+        ? {
+            OR: [
+              { name: { contains: term, mode: "insensitive" as const } },
+              { code: { contains: term, mode: "insensitive" as const } },
+            ],
+          }
+        : {}),
+      ...(kind === "packaging-parent"
+        ? {
+            stockPackagingId: null,
+            packagingChildProductId: null,
+            stockItem: { unit: "UNIT" as const },
+          }
+        : {}),
+      ...(kind === "packaging-child"
+        ? {
+            stockPackagingId: null,
+            packagingParentProducts: { none: {} },
+            stockItem: { unit: "UNIT" as const },
+          }
+        : {}),
+    },
+    take,
+    orderBy: { name: "asc" },
+    select: {
+      id: true,
+      name: true,
+    },
+  });
+
+  return products;
 }
 
 export async function getNewProductPageData() {

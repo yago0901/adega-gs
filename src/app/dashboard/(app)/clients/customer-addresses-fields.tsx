@@ -194,7 +194,7 @@ export function CustomerAddressesFields({
 
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="text-sm font-medium">
-                CEP *
+                CEP
                 <input
                   value={address.zipCode}
                   onChange={(event) =>
@@ -203,7 +203,6 @@ export function CustomerAddressesFields({
                   onBlur={(event) =>
                     void handleZipCodeBlur(index, event.target.value)
                   }
-                  required
                   maxLength={9}
                   className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3"
                   placeholder="00000-000"
@@ -211,7 +210,7 @@ export function CustomerAddressesFields({
               </label>
 
               <label className="text-sm font-medium">
-                Estado (UF) *
+                Estado (UF)
                 <input
                   value={address.state}
                   onChange={(event) =>
@@ -219,8 +218,6 @@ export function CustomerAddressesFields({
                       state: event.target.value.toUpperCase(),
                     })
                   }
-                  required
-                  minLength={2}
                   maxLength={2}
                   className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3 uppercase"
                   placeholder="SP"
@@ -281,13 +278,12 @@ export function CustomerAddressesFields({
               </label>
 
               <label className="text-sm font-medium">
-                Cidade *
+                Cidade
                 <input
                   value={address.city}
                   onChange={(event) =>
                     updateAddress(index, { city: event.target.value })
                   }
-                  required
                   maxLength={100}
                   className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3"
                 />

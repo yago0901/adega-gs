@@ -14,6 +14,8 @@ import { listProducts } from "@/modules/products/list";
 import {
   getEditProductPageData,
   getNewProductPageData,
+  searchProductsForFormLink,
+  type ProductFormLinkSearchKind,
 } from "@/modules/products/queries";
 import {
   createCategory as createCategoryRecord,
@@ -160,6 +162,17 @@ export async function getProductFormDataAction() {
     categoryProducts,
     ...mapNewProductFormOptions(products),
   };
+}
+
+export async function searchProductsForFormLinkAction(input: {
+  kind: ProductFormLinkSearchKind;
+  search: string;
+  excludeProductId?: string;
+}) {
+  await requireModuleAccess("PRODUCTS");
+  return searchProductsForFormLink(input.kind, input.search, {
+    excludeProductId: input.excludeProductId,
+  });
 }
 
 export async function getProductEditDataAction(id: string) {
