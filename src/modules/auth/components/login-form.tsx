@@ -45,7 +45,7 @@ export function LoginForm() {
     <main className="flex min-h-screen items-center justify-center bg-[#101114] px-6 text-white">
       <section className="w-full max-w-md rounded-2xl border border-[#303238] bg-[#191a1f] p-8 shadow-2xl sm:p-10">
         <div className="mb-10 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-[#d6a441] text-xl font-extrabold text-[#171717]">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-emerald-600 text-xl font-extrabold text-white">
             AG
           </div>
 
@@ -74,7 +74,7 @@ export function LoginForm() {
               placeholder="Digite seu usuário"
               autoComplete="username"
               required
-              className="w-full rounded-lg border border-[#383a42] bg-[#111216] px-4 py-3 text-sm outline-none transition focus:border-[#d6a441] focus:ring-1 focus:ring-[#d6a441]"
+              className="w-full rounded-lg border border-[#383a42] bg-[#111216] px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
             />
           </div>
 
@@ -90,7 +90,7 @@ export function LoginForm() {
               placeholder="Digite sua senha"
               autoComplete="current-password"
               required
-              className="w-full rounded-lg border border-[#383a42] bg-[#111216] px-4 py-3 text-sm outline-none transition focus:border-[#d6a441] focus:ring-1 focus:ring-[#d6a441]"
+              className="w-full rounded-lg border border-[#383a42] bg-[#111216] px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
             />
           </div>
 
@@ -103,7 +103,7 @@ export function LoginForm() {
           <button
             type="submit"
             disabled={loading}
-            className="mt-3 rounded-lg bg-[#d6a441] px-4 py-3 font-bold text-[#171717] transition hover:bg-[#e6b957] disabled:cursor-not-allowed disabled:opacity-60"
+            className="mt-3 rounded-lg bg-emerald-600 px-4 py-3 font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {loading ? "Entrando..." : "Entrar"}
           </button>

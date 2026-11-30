@@ -66,10 +66,10 @@ export async function finalizeSaleRecord(
       };
     }
 
-    if (deliveryPayments.length > 8) {
+    if (deliveryPayments.length > 4) {
       return {
         success: false,
-        error: "Limite de 8 registros de pagamento por entrega.",
+        error: "Limite de 4 formas de pagamento por entrega.",
       };
     }
 
@@ -447,9 +447,9 @@ export async function finalizeSaleRecord(
 
       const total = itemsTotal.plus(deliveryFee);
 
-      if (isDelivery && (payments.length > 0 || accountValue.gt(0))) {
+      if (isDelivery && payments.length > 0) {
         throw new Error(
-          "Vendas para entrega não podem utilizar pagamentos comuns ou fiado.",
+          "Vendas para entrega não podem utilizar as formas de pagamento de balcão.",
         );
       }
 
@@ -459,11 +459,22 @@ export async function finalizeSaleRecord(
         );
       }
 
+      if (accountValue.gt(0) && !customerId) {
+        throw new Error(
+          "Selecione um cliente para registrar uma venda com fiado.",
+        );
+      }
 
       let deliveryCashReceived = new Prisma.Decimal(0);
       let deliveryChangeAmount = new Prisma.Decimal(0);
 
       if (isDelivery) {
+        if (deliveryPayments.length === 0 && accountValue.lte(0)) {
+          throw new Error(
+            "Informe ao menos uma forma de pagamento ou um valor de fiado.",
+          );
+        }
+
         const deliveryPaymentsTotal = deliveryPayments.reduce(
           (sum, payment) => sum.plus(payment.amount.trim()),
           new Prisma.Decimal(0),
@@ -485,19 +496,22 @@ export async function finalizeSaleRecord(
           new Prisma.Decimal(0),
         );
 
+        const deliveryDistributedTotal =
+          deliveryPaymentsTotal.plus(accountValue);
+
         if (nonCashPaymentsTotal.gt(total)) {
           throw new Error(
             "Os pagamentos antecipados e os pagamentos sem dinheiro não podem ultrapassar o total da venda.",
           );
         }
 
-        if (deliveryPaymentsTotal.lt(total)) {
+        if (deliveryDistributedTotal.lt(total)) {
           throw new Error(
-            "A soma dos pagamentos deve corresponder ao total da venda, considerando o troco em dinheiro.",
+            "A soma dos pagamentos e do fiado deve corresponder ao total da venda, considerando o troco em dinheiro.",
           );
         }
 
-        deliveryChangeAmount = deliveryPaymentsTotal.minus(total);
+        deliveryChangeAmount = deliveryDistributedTotal.minus(total);
 
         if (deliveryChangeAmount.gt(deliveryCashReceived)) {
           throw new Error(
@@ -568,12 +582,6 @@ export async function finalizeSaleRecord(
             },
           ];
         });
-
-      if (!isDelivery && accountValue.gt(0) && !customerId) {
-        throw new Error(
-          "Selecione um cliente para registrar uma venda com fiado.",
-        );
-      }
 
       const consumptions: Consumption[] = [];
 

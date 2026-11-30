@@ -16,7 +16,9 @@ import {
   registerCashWithdrawal,
   searchPosProductsAction,
 } from "./actions";
+import DeliverySetupModal from "./DeliverySetupModal";
 import OpeningConfirmationModal from "./OpeningConfirmationModal";
+import PaymentModal from "./PaymentModal";
 import ReceiveDebtModal from "./ReceiveDebtModal";
 import SignOutButton from "../sign-out-button";
 import {
@@ -262,6 +264,8 @@ export default function PosClient({
   const [isClosingPending, startClosingTransition] = useTransition();
 
   const [activeView, setActiveView] = useState<"SALES" | "DELIVERIES">("SALES");
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [showDeliverySetupModal, setShowDeliverySetupModal] = useState(false);
   const [showReceiveDebtModal, setShowReceiveDebtModal] = useState(false);
   const [isDelivery, setIsDelivery] = useState(false);
   const [temporaryAddress, setTemporaryAddress] =
@@ -494,19 +498,24 @@ export default function PosClient({
     0,
   );
 
+  const deliveryDistributedCents =
+    deliveryTotalCents + (accountAmountCents ?? 0);
+
   const deliveryChangeCents = Math.max(
     0,
-    deliveryTotalCents - totalCents,
+    deliveryDistributedCents - totalCents,
   );
 
   const isDeliveryPaymentValid =
-    deliveryPayments.length > 0 &&
-    deliveryPayments.length <= 8 &&
+    deliveryPayments.length <= 4 &&
+    (deliveryPayments.length > 0 || (accountAmountCents ?? 0) > 0) &&
     !hasInvalidDeliveryPayment &&
     !hasDuplicateDeliveryPayments &&
     deliveryFeeCents !== null &&
     deliveryFeeCents >= 0 &&
-    deliveryTotalCents >= totalCents &&
+    accountAmountCents !== null &&
+    accountAmountCents >= 0 &&
+    deliveryDistributedCents >= totalCents &&
     deliveryNonCashCents <= totalCents &&
     deliveryChangeCents <= deliveryCashToCollectCents;
 
@@ -705,6 +714,7 @@ export default function PosClient({
         }
 
         if ("confirmationRequired" in result) {
+          setShowPaymentModal(false);
           setPendingOpenings(result.openings);
           setPendingSaleItems(saleItems);
           setPendingSalePayments(salePayments);
@@ -742,6 +752,8 @@ export default function PosClient({
         setDeliveryPayments([]);
         setIsDelivery(false);
         setTemporaryAddress(null);
+        setShowPaymentModal(false);
+        setShowDeliverySetupModal(false);
 
         setMessage(
           `Venda ${result.saleId} registrada! Total: ${currency.format(
@@ -793,7 +805,7 @@ export default function PosClient({
   }
 
   function handleAddDeliveryPayment() {
-    if (deliveryPayments.length >= 8) return;
+    if (deliveryPayments.length >= 4) return;
 
     setDeliveryPayments((current) => [
       ...current,
@@ -871,7 +883,7 @@ export default function PosClient({
       false,
       [],
       selectedCustomerId || null,
-      isDelivery ? "0" : accountAmount.trim().replace(",", "."),
+      accountAmount.trim().replace(",", "."),
       isDelivery,
       isDelivery ? currentDeliveryAddress : null,
       isDelivery
@@ -1007,7 +1019,7 @@ export default function PosClient({
   }
 
   return (
-    <main className="space-y-6 p-4 md:p-8">
+    <main className="min-h-screen bg-slate-100">
       {!cashRegister && canManageCashRegister && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div
@@ -1441,41 +1453,48 @@ export default function PosClient({
           </div>
         </div>
       )}
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          {showBackToDashboard && (
-            <Link
-              href="/dashboard"
-              className="text-sm text-emerald-700 hover:underline"
-            >
-              ← Voltar ao painel
-            </Link>
-          )}
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center gap-3 px-4 py-3 md:gap-4 md:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            {showBackToDashboard ? (
+              <Link
+                href="/dashboard"
+                aria-label="Voltar ao painel"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-700 transition hover:bg-slate-50"
+              >
+                ←
+              </Link>
+            ) : null}
 
-          <h1
-            className={`text-2xl font-bold text-gray-900 ${
-              showBackToDashboard ? "mt-3" : ""
-            }`}
-          >
-            Frente de Caixa
-          </h1>
+            <div className="min-w-0">
+              <h1 className="text-base font-semibold text-slate-900 md:text-lg">
+                Frente de caixa
+              </h1>
+              <p
+                className={`mt-0.5 flex items-center gap-1.5 text-xs font-medium ${
+                  cashRegister ? "text-emerald-600" : "text-slate-500"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    cashRegister ? "bg-emerald-500" : "bg-slate-400"
+                  }`}
+                  aria-hidden
+                />
+                {cashRegister ? "Caixa aberto" : "Caixa fechado"}
+              </p>
+            </div>
+          </div>
 
-          <p className="mt-1 text-sm text-gray-500">
-            {activeView === "SALES"
-              ? "Selecione os produtos para iniciar uma venda."
-              : "Área de pedidos de entrega."}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <nav className="flex rounded-lg border border-gray-200 bg-white p-1">
+          <nav className="flex rounded-xl bg-slate-100 p-1">
             <button
               type="button"
               onClick={() => setActiveView("SALES")}
-              className={`rounded-md px-4 py-2 text-sm font-medium transition ${activeView === "SALES"
-                ? "bg-blue-600 text-white"
-                : "text-gray-600 hover:bg-gray-100"
-                }`}
+              className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+                activeView === "SALES"
+                  ? "bg-white text-slate-900 shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
             >
               Vendas
             </button>
@@ -1483,63 +1502,65 @@ export default function PosClient({
             <button
               type="button"
               onClick={() => setActiveView("DELIVERIES")}
-              className={`rounded-md px-4 py-2 text-sm font-medium transition ${activeView === "DELIVERIES"
-                ? "bg-blue-600 text-white"
-                : "text-gray-600 hover:bg-gray-100"
-                }`}
+              className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+                activeView === "DELIVERIES"
+                  ? "bg-white text-slate-900 shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
             >
               Entregas
             </button>
           </nav>
 
-          {activeView === "SALES" && cashRegister && (
-            <button
-              type="button"
-              onClick={() => setShowReceiveDebtModal(true)}
-              className="rounded-lg border border-blue-200 px-4 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-50"
-            >
-              Pagar Fiado
-            </button>
-          )}
-
-          {canManageCashRegister && cashRegister && (
-            <>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {activeView === "SALES" && cashRegister ? (
               <button
                 type="button"
-                onClick={() => handleOpenCashMovement("SUPPLY")}
-                className="rounded-lg border border-green-200 px-4 py-2 text-sm font-semibold text-green-700 transition hover:bg-green-50"
+                onClick={() => setShowReceiveDebtModal(true)}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
               >
-                + Suprimento
+                Pagar fiado
               </button>
+            ) : null}
 
-              <button
-                type="button"
-                onClick={() => handleOpenCashMovement("WITHDRAWAL")}
-                className="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-50"
-              >
-                − Sangria
-              </button>
-            </>
-          )}
+            {canManageCashRegister && cashRegister ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleOpenCashMovement("SUPPLY")}
+                  className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-50"
+                >
+                  + Suprimento
+                </button>
 
-          {canManageCashRegister && cashRegister && (
-            <button
-              type="button"
-              onClick={() => {
-                setCountedAmount("");
-                setClosingError("");
-                setShowCloseModal(true);
-              }}
-              className="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-50"
-            >
-              Fechar caixa
-            </button>
-          )}
+                <button
+                  type="button"
+                  onClick={() => handleOpenCashMovement("WITHDRAWAL")}
+                  className="rounded-xl border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-50"
+                >
+                  − Sangria
+                </button>
 
-          <SignOutButton />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCountedAmount("");
+                    setClosingError("");
+                    setShowCloseModal(true);
+                  }}
+                  className="rounded-xl border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-50"
+                >
+                  Fechar caixa
+                </button>
+              </>
+            ) : null}
+
+            <SignOutButton variant="text" />
+          </div>
         </div>
       </header>
 
+      <div className="space-y-6 p-4 md:p-6">
       {message && (
         <div
           role="status"
@@ -1563,6 +1584,71 @@ export default function PosClient({
         isPending={isPending}
         onConfirm={handleConfirmOpenings}
         onCancel={handleCancelOpenings}
+      />
+
+      <DeliverySetupModal
+        open={showDeliverySetupModal}
+        onClose={() => setShowDeliverySetupModal(false)}
+        disabled={isSaleAwaitingConfirmation}
+        customerName={selectedCustomer?.name ?? "cliente"}
+        addresses={selectedCustomer?.addresses ?? []}
+        selectedAddressId={selectedAddressId}
+        onSelectAddress={setSelectedAddressId}
+        currentAddress={currentDeliveryAddress}
+        isTemporaryAddress={Boolean(temporaryAddress)}
+        onOpenTemporaryAddress={() => {
+          setTemporaryAddressDraft(
+            temporaryAddress
+              ? { ...temporaryAddress }
+              : emptyDeliveryAddress,
+          );
+          setShowTemporaryAddressModal(true);
+        }}
+        onUseRegisteredAddress={() => setTemporaryAddress(null)}
+      />
+
+      <PaymentModal
+        open={showPaymentModal}
+        onClose={() => setShowPaymentModal(false)}
+        isDelivery={isDelivery}
+        isPending={isPending}
+        isSaleAwaitingConfirmation={isSaleAwaitingConfirmation}
+        hasIncompleteComposition={hasIncompleteComposition}
+        isPaymentValid={isPaymentValid}
+        cartItems={cart.map((item) => ({
+          id: item.id,
+          name: item.product.name,
+          quantity: item.quantity,
+          lineTotal: Number(item.product.salePrice) * item.quantity,
+        }))}
+        itemsTotal={itemsTotal}
+        deliveryFeeAmount={deliveryFeeAmount}
+        total={total}
+        selectedCustomerName={selectedCustomer?.name ?? null}
+        payments={payments}
+        accountAmount={accountAmount}
+        hasCustomer={Boolean(selectedCustomerId)}
+        paidTotal={paidTotal}
+        accountAmountCents={accountAmountCents}
+        distributedTotalCents={distributedTotalCents}
+        remainingAmount={remainingAmount}
+        changeAmount={changeAmount}
+        changeAmountCents={changeAmountCents}
+        hasInvalidChange={hasInvalidChange}
+        onPaymentChange={handlePaymentChange}
+        onAddPayment={handleAddPayment}
+        onRemovePayment={handleRemovePayment}
+        onAccountAmountChange={setAccountAmount}
+        deliveryPayments={deliveryPayments}
+        deliveryTotalCents={deliveryTotalCents}
+        deliveryChangeCents={deliveryChangeCents}
+        deliveryCashToCollectCents={deliveryCashToCollectCents}
+        deliveryNonCashCents={deliveryNonCashCents}
+        hasDuplicateDeliveryPayments={hasDuplicateDeliveryPayments}
+        onDeliveryPaymentChange={handleDeliveryPaymentChange}
+        onAddDeliveryPayment={handleAddDeliveryPayment}
+        onRemoveDeliveryPayment={handleRemoveDeliveryPayment}
+        onFinalize={handleFinalize}
       />
 
       {showTemporaryAddressModal && (
@@ -1914,245 +2000,200 @@ export default function PosClient({
               />
             </section>
 
-            <aside className="sticky top-4 flex max-h-[calc(100vh-2rem)] flex-col overflow-hidden rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-              <div className="shrink-0 space-y-4">
-              <h2 className="text-lg font-bold text-gray-900">Venda atual</h2>
+            <aside className="sticky top-4 flex h-[calc(100vh-8rem)] flex-col overflow-hidden rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+              <div className="shrink-0 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-lg font-bold text-gray-900">
+                    Venda atual
+                  </h2>
+                  <span className="text-xs text-slate-500">
+                    {cart.reduce((sum, item) => sum + item.quantity, 0)} itens
+                  </span>
+                </div>
 
-              {!showCustomerSection ? (
-                <button
-                  type="button"
-                  disabled={isSaleAwaitingConfirmation}
-                  onClick={() => setShowCustomerSection(true)}
-                  className="text-sm font-medium text-blue-600 hover:underline disabled:opacity-50"
-                >
-                  + Adicionar cliente
-                </button>
-              ) : (
-                <div>
-                  <div className="grid grid-cols-2 items-end gap-3">
-                    <div className="relative min-w-0">
-                      <label
-                        htmlFor="customerSearch"
-                        className="mb-2 block text-sm font-medium text-gray-700"
-                      >
-                        Cliente
-                      </label>
-
-                      <input
-                        id="customerSearch"
-                        type="text"
-                        value={customerSearch}
-                        placeholder="Nome ou telefone..."
-                        disabled={isSaleAwaitingConfirmation}
-                        onChange={(event) => {
-                          setCustomerSearch(event.target.value);
-                          setSelectedCustomerId("");
-                          setSelectedAddressId("");
-                          setIsDelivery(false);
-                          setDeliveryPayments([]);
-                          setTemporaryAddress(null);
-                          setShowCustomerOptions(true);
-                        }}
-                        onFocus={() => setShowCustomerOptions(true)}
-                        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
-                      />
-
-                      {showCustomerOptions && customerSearch.trim() && (
-                        <div className="absolute z-20 mt-1 max-h-48 w-[calc(200%+0.75rem)] overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg">
-                          {availableCustomers.length > 0 ? (
-                            availableCustomers.map((customer) => (
-                              <button
-                                key={customer.id}
-                                type="button"
-                                onClick={() => {
-                                  const defaultAddress =
-                                    customer.addresses.find(
-                                      (address) => address.isDefault,
-                                    ) ?? customer.addresses[0] ?? null;
-
-                                  setSelectedCustomerId(customer.id);
-                                  setSelectedAddressId(
-                                    defaultAddress?.id ?? "",
-                                  );
-                                  setCustomerSearch(
-                                    `${customer.name} — ${customer.phone}`,
-                                  );
-                                  setTemporaryAddress(null);
-                                  setIsDelivery(false);
-                                  setDeliveryPayments([]);
-                                  setShowCustomerOptions(false);
-                                }}
-                                className="block w-full border-b border-gray-100 px-3 py-3 text-left text-sm hover:bg-gray-50"
-                              >
-                                <span className="block font-medium text-gray-900">
-                                  {customer.name}
-                                </span>
-                                <span className="text-xs text-gray-500">
-                                  {customer.phone}
-                                </span>
-                              </button>
-                            ))
-                          ) : (
-                            <p className="p-3 text-sm text-gray-500">
-                              Nenhum cliente encontrado.
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex min-h-[38px] items-center justify-start pb-0.5">
-                      {selectedCustomer ? (
-                        <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-gray-800">
-                          <input
-                            type="checkbox"
-                            checked={isDelivery}
-                            disabled={isSaleAwaitingConfirmation}
-                            onChange={(event) => {
-                              const checked = event.target.checked;
-
-                              setIsDelivery(checked);
-
-                              if (!checked) {
-                                setDeliveryPayments([]);
-                              }
-                            }}
-                            className="h-4 w-4 rounded border-gray-300 text-blue-600"
-                          />
-                          Entrega
+                {!showCustomerSection ? (
+                  <button
+                    type="button"
+                    disabled={isSaleAwaitingConfirmation}
+                    onClick={() => setShowCustomerSection(true)}
+                    className="text-sm font-medium text-blue-600 hover:underline disabled:opacity-50"
+                  >
+                    + Adicionar cliente
+                  </button>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex items-end gap-2">
+                      <div className="relative min-w-0 flex-1">
+                        <label
+                          htmlFor="customerSearch"
+                          className="mb-1 block text-sm font-medium text-gray-700"
+                        >
+                          Cliente
                         </label>
-                      ) : null}
-                    </div>
-                  </div>
 
-                  <div className="mt-2 flex flex-wrap gap-3">
-                    {selectedCustomerId ? (
-                      <button
-                        type="button"
-                        disabled={isSaleAwaitingConfirmation}
-                        onClick={() => {
-                          setSelectedCustomerId("");
-                          setSelectedAddressId("");
-                          setCustomerSearch("");
-                          setShowCustomerOptions(false);
-                          setShowCustomerSection(false);
-                          setIsDelivery(false);
-                          setDeliveryPayments([]);
-                          setTemporaryAddress(null);
-                        }}
-                        className="text-xs text-red-600 hover:underline"
-                      >
-                        Remover cliente
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={isSaleAwaitingConfirmation}
-                        onClick={() => {
-                          setShowCustomerSection(false);
-                          setCustomerSearch("");
-                          setShowCustomerOptions(false);
-                        }}
-                        className="text-xs text-gray-500 hover:underline"
-                      >
-                        Cancelar
-                      </button>
-                    )}
-                  </div>
+                        <input
+                          id="customerSearch"
+                          type="text"
+                          value={customerSearch}
+                          placeholder="Nome ou telefone..."
+                          disabled={isSaleAwaitingConfirmation}
+                          onChange={(event) => {
+                            setCustomerSearch(event.target.value);
+                            setSelectedCustomerId("");
+                            setSelectedAddressId("");
+                            setIsDelivery(false);
+                            setShowDeliverySetupModal(false);
+                            setDeliveryPayments([]);
+                            setTemporaryAddress(null);
+                            setShowCustomerOptions(true);
+                          }}
+                          onFocus={() => setShowCustomerOptions(true)}
+                          className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
+                        />
 
-                  {selectedCustomer && isDelivery && (
-                    <div className="mt-3 space-y-2 rounded-lg border border-gray-200 p-3">
-                      {!temporaryAddress &&
-                        selectedCustomer.addresses.length > 1 && (
-                          <label className="block text-sm font-medium text-gray-700">
-                            Endereço cadastrado
-                            <select
-                              value={selectedAddressId}
-                              disabled={isSaleAwaitingConfirmation}
-                              onChange={(event) =>
-                                setSelectedAddressId(event.target.value)
-                              }
-                              className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
-                            >
-                              {selectedCustomer.addresses.map((address) => (
-                                <option key={address.id} value={address.id}>
-                                  {address.street}, {address.number}
-                                  {address.isDefault ? " (padrão)" : ""} — taxa{" "}
-                                  {currency.format(
-                                    Number(address.deliveryFee),
-                                  )}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        )}
+                        {showCustomerOptions && customerSearch.trim() && (
+                          <div className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg">
+                            {availableCustomers.length > 0 ? (
+                              availableCustomers.map((customer) => (
+                                <button
+                                  key={customer.id}
+                                  type="button"
+                                  onClick={() => {
+                                    const defaultAddress =
+                                      customer.addresses.find(
+                                        (address) => address.isDefault,
+                                      ) ??
+                                      customer.addresses[0] ??
+                                      null;
 
-                      {currentDeliveryAddress ? (
-                        <div>
-                          <p className="text-xs font-semibold uppercase text-gray-500">
-                            Endereço da entrega
-                          </p>
-
-                          <p className="mt-1 text-sm text-gray-800">
-                            {currentDeliveryAddress.street},{" "}
-                            {currentDeliveryAddress.number}
-                            {currentDeliveryAddress.complement &&
-                              ` — ${currentDeliveryAddress.complement}`}
-                          </p>
-
-                          <p className="mt-1 text-sm font-medium text-gray-800">
-                            Taxa:{" "}
-                            {currency.format(
-                              Number(currentDeliveryAddress.deliveryFee),
+                                    setSelectedCustomerId(customer.id);
+                                    setSelectedAddressId(
+                                      defaultAddress?.id ?? "",
+                                    );
+                                    setCustomerSearch(
+                                      `${customer.name} — ${customer.phone}`,
+                                    );
+                                    setTemporaryAddress(null);
+                                    setIsDelivery(false);
+                                    setShowDeliverySetupModal(false);
+                                    setDeliveryPayments([]);
+                                    setShowCustomerOptions(false);
+                                  }}
+                                  className="block w-full border-b border-gray-100 px-3 py-3 text-left text-sm hover:bg-gray-50"
+                                >
+                                  <span className="block font-medium text-gray-900">
+                                    {customer.name}
+                                  </span>
+                                  <span className="text-xs text-gray-500">
+                                    {customer.phone}
+                                  </span>
+                                </button>
+                              ))
+                            ) : (
+                              <p className="p-3 text-sm text-gray-500">
+                                Nenhum cliente encontrado.
+                              </p>
                             )}
-                          </p>
-                        </div>
-                      ) : (
-                        <p className="text-sm text-red-600">
-                          Este cliente não possui endereço cadastrado.
-                        </p>
-                      )}
+                          </div>
+                        )}
+                      </div>
 
-                      <div className="flex flex-wrap gap-3">
+                      {selectedCustomer ? (
                         <button
                           type="button"
                           disabled={isSaleAwaitingConfirmation}
                           onClick={() => {
-                            setTemporaryAddressDraft(
-                              temporaryAddress
-                                ? { ...temporaryAddress }
-                                : emptyDeliveryAddress,
-                            );
-                            setShowTemporaryAddressModal(true);
-                          }}
-                          className="text-xs font-medium text-blue-600 hover:underline disabled:opacity-50"
-                        >
-                          {temporaryAddress
-                            ? "Editar endereço temporário"
-                            : "Informar endereço temporário"}
-                        </button>
+                            if (isDelivery) {
+                              setIsDelivery(false);
+                              setShowDeliverySetupModal(false);
+                              setDeliveryPayments([]);
+                              return;
+                            }
 
-                        {temporaryAddress && (
-                          <button
-                            type="button"
-                            disabled={isSaleAwaitingConfirmation}
-                            onClick={() => setTemporaryAddress(null)}
-                            className="text-xs font-medium text-gray-600 hover:underline disabled:opacity-50"
-                          >
-                            Usar endereço cadastrado
-                          </button>
+                            setIsDelivery(true);
+                            setShowDeliverySetupModal(true);
+                          }}
+                          className={`shrink-0 rounded-lg border px-3 py-2 text-sm font-semibold transition disabled:opacity-50 ${
+                            isDelivery
+                              ? "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700"
+                              : "border-slate-200 bg-white text-slate-700 hover:border-emerald-400 hover:text-emerald-700"
+                          }`}
+                        >
+                          Entrega
+                        </button>
+                      ) : null}
+                    </div>
+
+                    <div className="flex flex-wrap gap-3">
+                      {selectedCustomerId ? (
+                        <button
+                          type="button"
+                          disabled={isSaleAwaitingConfirmation}
+                          onClick={() => {
+                            setSelectedCustomerId("");
+                            setSelectedAddressId("");
+                            setCustomerSearch("");
+                            setShowCustomerOptions(false);
+                            setShowCustomerSection(false);
+                            setIsDelivery(false);
+                            setShowDeliverySetupModal(false);
+                            setDeliveryPayments([]);
+                            setTemporaryAddress(null);
+                          }}
+                          className="text-xs text-red-600 hover:underline"
+                        >
+                          Remover cliente
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isSaleAwaitingConfirmation}
+                          onClick={() => {
+                            setShowCustomerSection(false);
+                            setCustomerSearch("");
+                            setShowCustomerOptions(false);
+                          }}
+                          className="text-xs text-gray-500 hover:underline"
+                        >
+                          Cancelar
+                        </button>
+                      )}
+
+                      {selectedCustomer && isDelivery ? (
+                        <button
+                          type="button"
+                          disabled={isSaleAwaitingConfirmation}
+                          onClick={() => setShowDeliverySetupModal(true)}
+                          className="text-xs font-semibold text-blue-700 hover:underline disabled:opacity-50"
+                        >
+                          {currentDeliveryAddress
+                            ? "Ajustar endereço"
+                            : "Configurar endereço"}
+                        </button>
+                      ) : null}
+                    </div>
+
+                    {selectedCustomer && isDelivery ? (
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                        {currentDeliveryAddress ? (
+                          <p className="truncate text-xs text-slate-600">
+                            {currentDeliveryAddress.street},{" "}
+                            {currentDeliveryAddress.number}
+                            {" · "}
+                            {currency.format(
+                              Number(currentDeliveryAddress.deliveryFee),
+                            )}
+                            {temporaryAddress ? " · Temp." : ""}
+                          </p>
+                        ) : (
+                          <p className="text-xs text-amber-700">
+                            Endereço pendente
+                          </p>
                         )}
                       </div>
-
-                      {temporaryAddress && (
-                        <p className="text-xs text-blue-700">
-                          Endereço temporário — usado só nesta venda.
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
+                    ) : null}
+                  </div>
+                )}
               </div>
 
               <div className="mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1">
@@ -2334,349 +2375,60 @@ export default function PosClient({
               </div>
 
               <div className="mt-4 shrink-0 space-y-4 border-t border-gray-200 pt-4">
-              <div className="space-y-2">
-                {isDelivery && (
-                  <>
-                    <div className="flex items-center justify-between text-sm text-gray-600">
-                      <span>Produtos</span>
-                      <span>{currency.format(itemsTotal)}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-sm text-gray-600">
-                      <span>Taxa de entrega</span>
-                      <span>{currency.format(deliveryFeeAmount)}</span>
-                    </div>
-                  </>
-                )}
+                <div className="space-y-2">
+                  {isDelivery && (
+                    <>
+                      <div className="flex items-center justify-between text-sm text-gray-600">
+                        <span>Produtos</span>
+                        <span>{currency.format(itemsTotal)}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-sm text-gray-600">
+                        <span>Taxa de entrega</span>
+                        <span>{currency.format(deliveryFeeAmount)}</span>
+                      </div>
+                    </>
+                  )}
 
-                <div className="flex items-center justify-between">
-                  <span className="font-medium text-gray-600">Total</span>
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-gray-600">Total</span>
 
-                  <span className="text-2xl font-bold text-gray-900">
-                    {currency.format(total)}
-                  </span>
-                </div>
-              </div>
-
-              {hasIncompleteComposition && (
-                <p className="mt-3 text-sm text-amber-700">
-                  Configure todas as opções obrigatórias das doses antes de
-                  finalizar.
-                </p>
-              )}
-
-              <div className="space-y-3 border-t pt-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <h3 className="font-semibold">
-                      {isDelivery
-                        ? "Pagamentos da entrega"
-                        : "Formas de pagamento"}
-                    </h3>
-                    {isDelivery && (
-                      <p className="mt-0.5 text-xs text-gray-500">
-                        Antecipado ou a receber no local — entra no caixa só
-                        quando a entrega for concluída.
-                      </p>
-                    )}
+                    <span className="text-2xl font-bold text-gray-900">
+                      {currency.format(total)}
+                    </span>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={
-                      isDelivery
-                        ? handleAddDeliveryPayment
-                        : handleAddPayment
-                    }
-                    disabled={
-                      isSaleAwaitingConfirmation ||
-                      (isDelivery
-                        ? deliveryPayments.length >= 8
-                        : payments.length >= 4)
-                    }
-                    className="shrink-0 text-sm text-blue-600 disabled:opacity-50"
-                  >
-                    + Adicionar
-                  </button>
                 </div>
 
-                {isDelivery ? (
-                  <>
-                    {deliveryPayments.map((payment, index) => (
-                      <div
-                        key={index}
-                        className="space-y-2 rounded-lg border border-gray-200 p-3"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-medium text-gray-800">
-                            Pagamento {index + 1}
-                          </span>
-
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveDeliveryPayment(index)}
-                            disabled={isSaleAwaitingConfirmation}
-                            className="text-xs text-red-600 hover:underline disabled:opacity-50"
-                          >
-                            Remover
-                          </button>
-                        </div>
-
-                        <select
-                          value={payment.type}
-                          disabled={isSaleAwaitingConfirmation}
-                          onChange={(event) =>
-                            handleDeliveryPaymentChange(
-                              index,
-                              "type",
-                              event.target.value,
-                            )
-                          }
-                          className="w-full rounded-md border border-gray-300 bg-white p-2 text-sm"
-                        >
-                          <option value="PREPAID">Já pago antecipadamente</option>
-                          <option value="TO_COLLECT">Receber na entrega</option>
-                        </select>
-
-                        <div className="flex items-center gap-2">
-                          <select
-                            value={payment.method}
-                            disabled={isSaleAwaitingConfirmation}
-                            onChange={(event) =>
-                              handleDeliveryPaymentChange(
-                                index,
-                                "method",
-                                event.target.value,
-                              )
-                            }
-                            className="min-w-0 flex-1 rounded-md border border-gray-300 bg-white p-2 text-sm"
-                          >
-                            <option value="CASH">Dinheiro</option>
-                            <option value="PIX">PIX</option>
-                            <option value="CREDIT_CARD">Crédito</option>
-                            <option value="DEBIT_CARD">Débito</option>
-                          </select>
-
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            placeholder="Valor"
-                            value={payment.amount}
-                            disabled={isSaleAwaitingConfirmation}
-                            onChange={(event) =>
-                              handleDeliveryPaymentChange(
-                                index,
-                                "amount",
-                                event.target.value,
-                              )
-                            }
-                            className="w-28 rounded-md border border-gray-300 p-2 text-sm"
-                          />
-                        </div>
-
-                        {payment.type === "TO_COLLECT" &&
-                          (payment.method === "CREDIT_CARD" ||
-                            payment.method === "DEBIT_CARD") && (
-                            <p className="text-xs text-amber-700">
-                              Motoboy precisa levar a maquininha.
-                            </p>
-                          )}
-                      </div>
-                    ))}
-
-                    <div className="space-y-2 text-sm">
-                      <div className="flex justify-between">
-                        <span>Total dos pagamentos</span>
-                        <span>
-                          {currency.format(deliveryTotalCents / 100)}
-                        </span>
-                      </div>
-
-                      {deliveryTotalCents < totalCents && (
-                        <p className="text-xs font-medium text-amber-700">
-                          Faltam{" "}
-                          {currency.format(
-                            (totalCents - deliveryTotalCents) / 100,
-                          )}{" "}
-                          para completar o total.
-                        </p>
-                      )}
-
-                      {deliveryNonCashCents > totalCents && (
-                        <p className="text-xs font-medium text-red-700">
-                          Antecipados e pagamentos sem dinheiro não podem
-                          ultrapassar o total.
-                        </p>
-                      )}
-
-                      {deliveryChangeCents > deliveryCashToCollectCents && (
-                        <p className="text-xs font-medium text-red-700">
-                          Dinheiro a receber insuficiente para o troco.
-                        </p>
-                      )}
-
-                      {deliveryChangeCents > 0 &&
-                        deliveryChangeCents <= deliveryCashToCollectCents && (
-                          <div className="flex justify-between rounded-lg bg-green-50 p-3 font-bold text-green-700">
-                            <span>Troco do motoboy</span>
-                            <span>
-                              {currency.format(deliveryChangeCents / 100)}
-                            </span>
-                          </div>
-                        )}
-
-                      {hasDuplicateDeliveryPayments && (
-                        <p className="text-xs text-red-700">
-                          Não repita a mesma forma na mesma situação.
-                        </p>
-                      )}
-
-                      {deliveryPayments.length === 0 && (
-                        <p className="text-xs text-amber-700">
-                          Adicione pelo menos uma forma de pagamento.
-                        </p>
-                      )}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    {payments.map((payment, index) => (
-                      <div key={index} className="flex items-center gap-2">
-                        <select
-                          value={payment.paymentMethod}
-                          disabled={isSaleAwaitingConfirmation}
-                          onChange={(event) =>
-                            handlePaymentChange(
-                              index,
-                              "paymentMethod",
-                              event.target.value,
-                            )
-                          }
-                          className="min-w-0 flex-1 rounded-md border p-2"
-                        >
-                          <option value="CASH">Dinheiro</option>
-                          <option value="PIX">PIX</option>
-                          <option value="CREDIT_CARD">Cartão de crédito</option>
-                          <option value="DEBIT_CARD">Cartão de débito</option>
-                        </select>
-
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          placeholder="Valor"
-                          value={payment.amount}
-                          onChange={(event) =>
-                            handlePaymentChange(
-                              index,
-                              "amount",
-                              event.target.value,
-                            )
-                          }
-                          disabled={isSaleAwaitingConfirmation}
-                          className="w-28 rounded-md border p-2"
-                        />
-
-                        {payments.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemovePayment(index)}
-                            disabled={isSaleAwaitingConfirmation}
-                            className="text-red-600"
-                            aria-label="Remover pagamento"
-                          >
-                            Remover
-                          </button>
-                        )}
-                      </div>
-                    ))}
-
-                    {selectedCustomerId && (
-                      <div>
-                        <label
-                          htmlFor="accountAmount"
-                          className="mb-1 block text-sm font-medium text-gray-700"
-                        >
-                          Fiado (R$)
-                        </label>
-
-                        <input
-                          id="accountAmount"
-                          type="text"
-                          inputMode="decimal"
-                          placeholder="0,00"
-                          value={accountAmount}
-                          onChange={(event) =>
-                            setAccountAmount(
-                              event.target.value.replace(/[^\d.,]/g, ""),
-                            )
-                          }
-                          disabled={isSaleAwaitingConfirmation}
-                          className="w-full rounded-md border p-2 disabled:bg-gray-100"
-                        />
-                      </div>
-                    )}
-
-                    <div className="space-y-2 text-sm">
-                      <div className="flex justify-between">
-                        <span>Total informado:</span>
-                        <span>{currency.format(paidTotal)}</span>
-                      </div>
-
-                      {selectedCustomerId && (
-                        <div className="flex justify-between">
-                          <span>Fiado:</span>
-                          <span>
-                            {currency.format((accountAmountCents ?? 0) / 100)}
-                          </span>
-                        </div>
-                      )}
-
-                      <div className="flex justify-between border-t pt-2 font-semibold">
-                        <span>Total destinado:</span>
-                        <span>
-                          {currency.format(distributedTotalCents / 100)}
-                        </span>
-                      </div>
-
-                      {remainingAmount > 0 && (
-                        <div className="flex justify-between text-amber-700">
-                          <span>Restante:</span>
-                          <span>{currency.format(remainingAmount)}</span>
-                        </div>
-                      )}
-
-                      {changeAmountCents > 0 && !hasInvalidChange && (
-                        <div className="flex justify-between rounded-lg bg-green-50 p-3 font-bold text-green-700">
-                          <span>Troco:</span>
-                          <span>{currency.format(changeAmount)}</span>
-                        </div>
-                      )}
-
-                      {hasInvalidChange && (
-                        <p className="rounded-lg bg-red-50 p-3 text-red-700">
-                          O troco de {currency.format(changeAmount)} precisa ser
-                          coberto integralmente pelo pagamento em dinheiro. PIX
-                          e cartões não podem gerar troco.
-                        </p>
-                      )}
-                    </div>
-                  </>
+                {hasIncompleteComposition && (
+                  <p className="text-sm text-amber-700">
+                    Configure todas as opções obrigatórias das doses antes de
+                    ir para o pagamento.
+                  </p>
                 )}
-              </div>
 
-              <button
-                type="button"
-                onClick={handleFinalize}
-                disabled={
-                  cart.length === 0 ||
-                  isPending ||
-                  hasIncompleteComposition ||
-                  pendingSaleItems !== null ||
-                  !isPaymentValid
-                }
-                className="w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {isPending ? "Registrando venda..." : "Finalizar venda"}
-              </button>
+                {isDelivery && !currentDeliveryAddress && (
+                  <p className="text-sm text-amber-700">
+                    Informe um endereço de entrega antes de pagar.
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSaleError("");
+                    setShowPaymentModal(true);
+                  }}
+                  disabled={
+                    cart.length === 0 ||
+                    isPending ||
+                    hasIncompleteComposition ||
+                    isSaleAwaitingConfirmation ||
+                    (isDelivery &&
+                      (!selectedCustomerId || !currentDeliveryAddress))
+                  }
+                  className="w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Ir para pagamento
+                </button>
               </div>
             </aside>
           </div>
@@ -2684,6 +2436,7 @@ export default function PosClient({
       ) : (
         <DeliveriesTab deliveries={deliveries} motoboys={motoboys} />
       )}
+      </div>
     </main>
   );
 }

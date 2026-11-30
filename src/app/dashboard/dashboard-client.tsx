@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ListPagination } from "@/components/data-table/list-pagination";
@@ -45,6 +46,7 @@ type DashboardClientProps = {
   initialDeliveries: PaginatedResult<DashboardDeliveryItem>;
   initialSales: PaginatedResult<DashboardSaleItem>;
   menu: MenuItem[];
+  signOutSlot: ReactNode;
 };
 
 function hasModule(modules: string[], moduleName: string, isAdmin: boolean) {
@@ -94,6 +96,40 @@ function MetricCard({
   );
 }
 
+function ShortcutButton({
+  href,
+  icon,
+  title,
+  tone = "default",
+}: {
+  href: string;
+  icon: string;
+  title: string;
+  tone?: "default" | "warn" | "danger" | "accent";
+}) {
+  const tones = {
+    default:
+      "border-slate-200 bg-white text-zinc-700 hover:border-emerald-500 hover:text-emerald-700",
+    accent:
+      "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700",
+    warn: "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100",
+    danger: "border-red-200 bg-red-50 text-red-800 hover:bg-red-100",
+  };
+
+  return (
+    <Link
+      href={href}
+      aria-label={title}
+      className={`group relative flex h-10 w-10 items-center justify-center rounded-2xl border text-sm shadow-sm transition ${tones[tone]}`}
+    >
+      <span aria-hidden>{icon}</span>
+      <span className="pointer-events-none absolute right-0 top-full z-20 mt-2 whitespace-nowrap rounded-lg bg-[#191a1f] px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-lg transition group-hover:opacity-100">
+        {title}
+      </span>
+    </Link>
+  );
+}
+
 function LowStockPanel({
   initial,
 }: {
@@ -109,8 +145,7 @@ function LowStockPanel({
   const query = useQuery({
     queryKey: ["dashboard-low-stock", filters],
     queryFn: () => listDashboardLowStockAction(filters),
-    initialData:
-      page === 1 && !filters.search ? initial : undefined,
+    initialData: page === 1 && !filters.search ? initial : undefined,
     placeholderData: keepPreviousData,
   });
 
@@ -206,8 +241,7 @@ function DeliveriesPanel({
   const query = useQuery({
     queryKey: ["dashboard-deliveries", filters],
     queryFn: () => listDashboardPendingDeliveriesAction(filters),
-    initialData:
-      page === 1 && !filters.search ? initial : undefined,
+    initialData: page === 1 && !filters.search ? initial : undefined,
     placeholderData: keepPreviousData,
   });
 
@@ -317,8 +351,7 @@ function SalesPanel({
   const query = useQuery({
     queryKey: ["dashboard-today-sales", filters],
     queryFn: () => listDashboardTodaySalesAction(filters),
-    initialData:
-      page === 1 && !filters.search ? initial : undefined,
+    initialData: page === 1 && !filters.search ? initial : undefined,
     placeholderData: keepPreviousData,
   });
 
@@ -409,6 +442,7 @@ export function DashboardClient({
   initialDeliveries,
   initialSales,
   menu,
+  signOutSlot,
 }: DashboardClientProps) {
   const canPos = hasModule(modules, "POS", isAdmin);
   const canStock = hasModule(modules, "STOCK", isAdmin);
@@ -417,91 +451,84 @@ export function DashboardClient({
   const canHistory = hasModule(modules, "HISTORY", isAdmin);
   const canFinance = hasModule(modules, "FINANCE", isAdmin);
 
-  const showOps = isAdmin || canPos || canStock || canProducts || canFiados || canHistory || canFinance;
+  const showOps =
+    isAdmin ||
+    canPos ||
+    canStock ||
+    canProducts ||
+    canFiados ||
+    canHistory ||
+    canFinance;
 
-  const firstName = userName.split(" ")[0] || userName;
-
-  const primaryActions = [
+  const shortcuts = [
     canPos
       ? {
           href: "/dashboard/pos",
           title: "Frente de caixa",
-          description: "Vender, receber e gerenciar entregas",
-          accent: "bg-emerald-600 text-white hover:bg-emerald-700",
+          icon: "▣",
+          tone: "accent" as const,
         }
       : null,
     canProducts && summary.draftProducts > 0
       ? {
           href: "/dashboard/products",
           title: "Aprovar produtos",
-          description: `${summary.draftProducts} rascunho(s) aguardando revisão`,
-          accent:
-            "border border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100",
+          icon: "✓",
+          tone: "warn" as const,
         }
       : null,
     canStock && summary.lowStockCount > 0
       ? {
           href: "/dashboard/stock",
           title: "Revisar estoque",
-          description: `${summary.lowStockCount} item(ns) abaixo do mínimo`,
-          accent:
-            "border border-red-200 bg-red-50 text-red-900 hover:bg-red-100",
+          icon: "!",
+          tone: "danger" as const,
         }
       : null,
     canFiados && summary.customersWithDebt > 0
       ? {
           href: "/dashboard/fiados",
           title: "Fiados em aberto",
-          description: `${summary.customersWithDebt} cliente(s) · ${currency.format(summary.openDebtTotal)}`,
-          accent:
-            "border border-slate-200 bg-white text-slate-900 hover:bg-slate-50",
+          icon: "▧",
+          tone: "default" as const,
         }
       : null,
   ].filter(Boolean) as Array<{
     href: string;
     title: string;
-    description: string;
-    accent: string;
+    icon: string;
+    tone: "default" | "warn" | "danger" | "accent";
   }>;
 
   return (
     <div className="space-y-8">
-      <section className="overflow-hidden rounded-3xl border border-slate-200 bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-900 p-6 text-white shadow-sm md:p-8">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="text-sm text-emerald-200/90">Operação do dia</p>
-            <h2 className="mt-1 text-3xl font-bold tracking-tight">
-              Olá, {firstName}
-            </h2>
-            <p className="mt-2 max-w-xl text-sm text-slate-300">
-              Acompanhe o que precisa de atenção agora: caixa, entregas,
-              estoque, fiados e aprovações.
-            </p>
-          </div>
-
-          <div className="rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm backdrop-blur">
-            Caixa{" "}
-            <span className="font-semibold">
-              {summary.openCashRegister ? "aberto" : "fechado"}
-            </span>
-          </div>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 pl-12 lg:pl-0">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 md:text-3xl">
+            Dashboard
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Bem-vindo,{" "}
+            <span className="font-medium text-slate-800">{userName}</span>
+          </p>
+          <p className="mt-1 text-xs text-slate-400">
+            Caixa {summary.openCashRegister ? "aberto" : "fechado"}
+          </p>
         </div>
 
-        {primaryActions.length > 0 ? (
-          <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {primaryActions.map((action) => (
-              <Link
-                key={action.href + action.title}
-                href={action.href}
-                className={`rounded-2xl px-4 py-4 transition ${action.accent}`}
-              >
-                <p className="text-sm font-semibold">{action.title}</p>
-                <p className="mt-1 text-xs opacity-80">{action.description}</p>
-              </Link>
-            ))}
-          </div>
-        ) : null}
-      </section>
+        <div className="flex items-center gap-2">
+          {shortcuts.map((item) => (
+            <ShortcutButton
+              key={item.href + item.title}
+              href={item.href}
+              icon={item.icon}
+              title={item.title}
+              tone={item.tone}
+            />
+          ))}
+          {signOutSlot}
+        </div>
+      </header>
 
       {showOps ? (
         <section>
@@ -529,7 +556,7 @@ export function DashboardClient({
               <MetricCard
                 label="Faturamento hoje"
                 value={currency.format(summary.salesTodayRevenue)}
-                hint={`${summary.salesTodayCount} venda(s) concluída(s)`}
+                hint={`${summary.salesTodayCount} venda(s)`}
                 href={canHistory ? "/dashboard/history" : undefined}
                 tone="ok"
               />
@@ -569,7 +596,7 @@ export function DashboardClient({
               <MetricCard
                 label="Catálogo"
                 value={String(summary.catalogProducts)}
-                hint="Produtos liberados para venda"
+                hint="produtos no pdv"
                 href="/dashboard/products"
               />
             )}
@@ -618,7 +645,9 @@ export function DashboardClient({
                 href={item.href}
                 className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-3 text-sm font-medium text-slate-700 transition hover:border-emerald-400 hover:bg-emerald-50"
               >
-                <span className="text-lg">{item.icon}</span>
+                <span className="w-5 text-center text-base leading-none">
+                  {item.icon}
+                </span>
                 {item.label}
               </Link>
             ))}
@@ -626,7 +655,7 @@ export function DashboardClient({
             href="/dashboard/settings"
             className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-3 text-sm font-medium text-slate-700 transition hover:border-emerald-400 hover:bg-emerald-50"
           >
-            <span className="text-lg">⚙</span>
+            <span className="w-5 text-center text-base leading-none">⚙</span>
             Preferências
           </Link>
         </div>
