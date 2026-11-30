@@ -815,6 +815,7 @@ export async function createProduct(formData: FormData, userId: string) {
 export async function updateProduct(
   id: string,
   formData: FormData,
+  userId?: string,
 ) {
   const code = getText(formData, "code");
   const barcode = getText(formData, "barcode") || null;
@@ -830,6 +831,9 @@ export async function updateProduct(
     packagingMode === "SELF"
       ? getOptionalNumber(formData, "packagingConversionFactor")
       : null;
+
+  const initialStock = getInteger(formData, "initialStock");
+  const initialOpenQuantity = getInteger(formData, "initialOpenQuantity");
 
   const salePrice = getNumber(formData, "salePrice");
   const purchaseCost = getNumber(formData, "purchaseCost");
@@ -878,6 +882,21 @@ export async function updateProduct(
     }
   }
 
+  if (packagingMode === "CHILD" && initialOpenQuantity > 0) {
+    throw new Error(
+      "Embalagens comerciais não possuem quantidade aberta. Informe somente a quantidade de embalagens fechadas.",
+    );
+  }
+
+  if (
+    packagingMode === "NONE" &&
+    initialOpenQuantity > 0
+  ) {
+    throw new Error(
+      "O saldo já aberto exige uma embalagem configurada.",
+    );
+  }
+
   if (!code || !name || !categoryId) {
     throw new Error("Preencha código, nome e categoria.");
   }
@@ -903,8 +922,16 @@ export async function updateProduct(
             },
           },
           comboItems: true,
-          stockItem: true,
-          stockPackaging: true,
+          stockItem: {
+            include: {
+              balance: true,
+            },
+          },
+          stockPackaging: {
+            include: {
+              balance: true,
+            },
+          },
           packagingChildProduct: {
             select: {
               id: true,
@@ -1311,15 +1338,24 @@ export async function updateProduct(
         }
 
         if (existingStock.unit !== unit) {
-          throw new Error(
-            "Não é possível alterar a unidade de um item que já possui controle de estoque.",
-          );
+          const movementCount = await tx.stockMovement.count({
+            where: { stockItemId },
+          });
+          const canChangeUnit =
+            currentProduct.isDraft || movementCount === 0;
+
+          if (!canChangeUnit) {
+            throw new Error(
+              "Não é possível alterar a unidade de um item que já possui controle de estoque.",
+            );
+          }
         }
 
         await tx.stockItem.update({
           where: { id: stockItemId },
           data: {
             name,
+            unit,
             minStock: packagingMode === "SELF" ? minStock * factor : minStock,
             purchaseCost:
               packagingMode === "SELF" ? purchaseCost / factor : purchaseCost,
@@ -1354,6 +1390,32 @@ export async function updateProduct(
           where: { id },
           data: { stockPackagingId: null },
         });
+
+        const packagingUsage = await tx.stockMovement.count({
+          where: { stockPackagingId },
+        });
+        const packagingBalance = await tx.stockPackagingBalance.findUnique({
+          where: { stockPackagingId },
+          select: { quantity: true },
+        });
+        const hasPackagingBalance =
+          packagingBalance !== null &&
+          packagingBalance.quantity.toNumber() !== 0;
+
+        // Em rascunho / sem uso real, remove a embalagem órfã para permitir reconfigurar.
+        if (
+          packagingUsage === 0 &&
+          !hasPackagingBalance &&
+          (currentProduct.isDraft || packagingMode !== "SELF")
+        ) {
+          await tx.stockPackagingBalance.deleteMany({
+            where: { stockPackagingId },
+          });
+          await tx.stockPackaging.delete({
+            where: { id: stockPackagingId },
+          });
+        }
+
         stockPackagingId = null;
       }
 
@@ -1432,6 +1494,102 @@ export async function updateProduct(
               : null,
         },
       });
+
+      // Campos de estoque inicial só existem no modal de revisão/edição completa.
+      // Na tela /edit clássica esses campos não vão no FormData — não mexe no saldo.
+      const hasInitialStockFields = formData.has("initialStock");
+      const operationalMovements = await tx.stockMovement.count({
+        where: {
+          stockItemId: stockItemId!,
+          type: { not: "INITIAL" },
+        },
+      });
+
+      const canApplyInitialStock =
+        hasInitialStockFields &&
+        (currentProduct.isDraft || operationalMovements === 0);
+
+      if (canApplyInitialStock) {
+        const openQty =
+          packagingMode === "SELF"
+            ? initialOpenQuantity
+            : packagingMode === "CHILD"
+              ? initialStock
+              : initialStock;
+        const closedQty = packagingMode === "SELF" ? initialStock : 0;
+
+        await tx.stockMovement.deleteMany({
+          where: {
+            stockItemId: stockItemId!,
+            type: "INITIAL",
+          },
+        });
+
+        await tx.stockBalance.update({
+          where: { stockItemId: stockItemId! },
+          data: { quantity: openQty },
+        });
+
+        if (packagingMode === "SELF" && stockPackagingId) {
+          await tx.stockPackagingBalance.update({
+            where: { stockPackagingId },
+            data: { quantity: closedQty },
+          });
+
+          if (closedQty > 0) {
+            await tx.stockMovement.create({
+              data: {
+                type: "INITIAL",
+                quantity: closedQty,
+                unit: "UNIT",
+                reason: "Estoque inicial de embalagens fechadas",
+                stockItemId: stockItemId!,
+                stockPackagingId,
+                userId,
+              },
+            });
+          }
+        }
+
+        if (packagingMode === "CHILD" && openQty > 0) {
+          await tx.stockMovement.create({
+            data: {
+              type: "INITIAL",
+              quantity: openQty,
+              unit: "UNIT",
+              reason: "Estoque inicial de embalagens comerciais",
+              stockItemId: stockItemId!,
+              userId,
+            },
+          });
+        }
+
+        if (packagingMode === "NONE" && openQty > 0) {
+          await tx.stockMovement.create({
+            data: {
+              type: "INITIAL",
+              quantity: openQty,
+              unit,
+              reason: "Estoque inicial do cadastro",
+              stockItemId: stockItemId!,
+              userId,
+            },
+          });
+        }
+
+        if (packagingMode === "SELF" && openQty > 0) {
+          await tx.stockMovement.create({
+            data: {
+              type: "INITIAL",
+              quantity: openQty,
+              unit,
+              reason: "Estoque inicial de produto já aberto ou avulso",
+              stockItemId: stockItemId!,
+              userId,
+            },
+          });
+        }
+      }
     }
 
     await tx.product.update({

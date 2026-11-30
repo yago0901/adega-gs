@@ -8,6 +8,7 @@ import {
   type ListQueryInput,
   type PaginatedResult,
 } from "@/lib/list-query";
+import { isLowStock } from "@/shared/stock";
 
 export type DashboardCurrentUser = {
   role: string;
@@ -50,7 +51,15 @@ type StockSummaryItem = {
 
 async function loadStockSummaries(): Promise<StockSummaryItem[]> {
   const stockItems = await prisma.stockItem.findMany({
-    where: { active: true },
+    where: {
+      active: true,
+      OR: [
+        // Insumos sem produto vinculado
+        { products: { none: {} } },
+        // Estoque só conta depois da aprovação do produto
+        { products: { some: { active: true, isDraft: false } } },
+      ],
+    },
     select: {
       id: true,
       name: true,
@@ -169,8 +178,8 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
     }),
   ]);
 
-  const lowStock = stockSummaries.filter(
-    (item) => item.quantity <= item.minStock,
+  const lowStock = stockSummaries.filter((item) =>
+    isLowStock(item.quantity, item.minStock),
   );
 
   const inventoryCost = stockSummaries.reduce(
@@ -224,7 +233,9 @@ export async function listDashboardLowStock(
   });
 
   const summaries = await loadStockSummaries();
-  let items = summaries.filter((item) => item.quantity <= item.minStock);
+  let items = summaries.filter((item) =>
+    isLowStock(item.quantity, item.minStock),
+  );
 
   if (query.search) {
     const term = query.search.toLowerCase();

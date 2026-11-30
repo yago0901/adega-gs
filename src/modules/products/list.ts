@@ -8,6 +8,7 @@ import {
   type ListQueryInput,
   type PaginatedResult,
 } from "@/lib/list-query";
+import { isLowStock } from "@/shared/stock";
 
 export type ProductListItem = {
   id: string;
@@ -90,7 +91,7 @@ export async function listProducts(
         minStock,
         unit: product.stockItem?.unit ?? "UNIT",
         hasStockItem,
-        isLow: hasStockItem && stockQuantity <= minStock,
+        isLow: hasStockItem && isLowStock(stockQuantity, minStock),
       };
     }),
     total,

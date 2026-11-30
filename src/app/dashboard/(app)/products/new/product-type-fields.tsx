@@ -37,6 +37,8 @@ type ProductTypeFieldsInitial = {
   packagingName?: string;
   packagingConversionFactor?: string;
   minStock?: string;
+  initialStock?: string;
+  initialOpenQuantity?: string;
   packagingParentProductId?: string;
   packagingParentQuantity?: string;
   packagingChildProductId?: string;
@@ -51,6 +53,8 @@ type Props = {
   packagingChildProducts: ProductOption[];
   packagingParentProducts: ProductOption[];
   initial?: ProductTypeFieldsInitial;
+  /** Quantidades iniciais só em produto novo / aprovação. Edição usa a página Estoque. */
+  showInitialQuantities?: boolean;
 };
 
 type CompositionOptionState = {
@@ -125,6 +129,7 @@ export function ProductTypeFields({
   packagingChildProducts,
   packagingParentProducts,
   initial,
+  showInitialQuantities = true,
 }: Props) {
   const [type, setType] = useState(initial?.type ?? "STANDARD");
   const [packagingMode, setPackagingMode] = useState(
@@ -184,9 +189,8 @@ export function ProductTypeFields({
   function changePackagingMode(value: string) {
     setPackagingMode(value);
 
-    if (value === "SELF") {
-      setUnit("ML");
-    } else {
+    // Embalado (CHILD) sempre opera em unidades; demais modos mantêm a unidade atual.
+    if (value === "CHILD") {
       setUnit("UNIT");
     }
   }
@@ -560,7 +564,9 @@ export function ProductTypeFields({
           </section>
 
           <section className="border-t border-slate-100 pt-6">
-            <h2 className="mb-4 font-bold">Estoque inicial</h2>
+            <h2 className="mb-4 font-bold">
+              {showInitialQuantities ? "Estoque inicial" : "Estoque mínimo"}
+            </h2>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="text-sm font-medium">
@@ -575,44 +581,49 @@ export function ProductTypeFields({
                 />
               </label>
 
-              <label className="text-sm font-medium">
-                {packagingMode === "SELF"
-                  ? "Embalagens fechadas"
-                  : packagingMode === "CHILD"
-                    ? "Embalagens disponíveis"
-                    : "Quantidade disponível"}
-                <input
-                  name="initialStock"
-                  type="number"
-                  min="0"
-                  step="1"
-                  defaultValue="0"
-                  className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                />
-              </label>
+              {showInitialQuantities ? (
+                <>
+                  <label className="text-sm font-medium">
+                    {packagingMode === "SELF"
+                      ? "Embalagens fechadas"
+                      : packagingMode === "CHILD"
+                        ? "Embalagens disponíveis"
+                        : "Quantidade disponível"}
+                    <input
+                      key={`initial-stock-${packagingMode}-${initial?.initialStock ?? "0"}`}
+                      name="initialStock"
+                      type="number"
+                      min="0"
+                      step="1"
+                      defaultValue={initial?.initialStock ?? "0"}
+                      className="mt-2 w-full rounded-lg border border-slate-300 p-3"
+                    />
+                  </label>
 
-              {packagingMode === "SELF" ? (
-                <label className="text-sm font-medium sm:col-span-2">
-                  Quantidade já aberta ({unitLabels[unit]})
-                  <input
-                    name="initialOpenQuantity"
-                    type="number"
-                    min="0"
-                    step="1"
-                    defaultValue="0"
-                    className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                  />
-                </label>
-              ) : (
-                <input type="hidden" name="initialOpenQuantity" value="0" />
-              )}
+                  {packagingMode === "SELF" ? (
+                    <label className="text-sm font-medium sm:col-span-2">
+                      Quantidade já aberta ({unitLabels[unit]})
+                      <input
+                        key={`initial-open-${unit}-${initial?.initialOpenQuantity ?? "0"}`}
+                        name="initialOpenQuantity"
+                        type="number"
+                        min="0"
+                        step="1"
+                        defaultValue={initial?.initialOpenQuantity ?? "0"}
+                        className="mt-2 w-full rounded-lg border border-slate-300 p-3"
+                      />
+                    </label>
+                  ) : (
+                    <input type="hidden" name="initialOpenQuantity" value="0" />
+                  )}
+                </>
+              ) : null}
             </div>
 
             <p className="mt-3 text-xs text-slate-500">
-              Para whisky, informe as garrafas fechadas e o líquido já
-              aberto separadamente. Para fardos, informe somente a
-              quantidade de fardos fechados. As latas avulsas ficam no
-              estoque do produto individual.
+              {showInitialQuantities
+                ? "Para whisky, informe as garrafas fechadas e o líquido já aberto separadamente. Para fardos, informe somente a quantidade de fardos fechados. As latas avulsas ficam no estoque do produto individual."
+                : "Entrada, perda e saldos físicos são controlados na página Estoque."}
             </p>
           </section>
         </>

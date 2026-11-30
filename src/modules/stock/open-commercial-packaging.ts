@@ -21,6 +21,7 @@ export async function openCommercialPackagingInTransaction(
     where: {
       id: parentProductId,
       active: true,
+      isDraft: false,
     },
     include: {
       stockItem: {

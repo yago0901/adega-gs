@@ -53,6 +53,8 @@ export function ProductFormModal({
   const [categoryName, setCategoryName] = useState("");
   const [isCreatingCategory, startCategoryTransition] = useTransition();
   const isApproval = mode === "approval";
+  const isEditingExisting = Boolean(productId) && !isApproval;
+  const showInitialQuantities = !isEditingExisting;
 
   useEffect(() => {
     if (!open) {
@@ -290,6 +292,7 @@ export function ProductFormModal({
               products={formOptions.comboProducts}
               packagingChildProducts={formOptions.packagingChildProducts}
               packagingParentProducts={formOptions.packagingParentProducts}
+              showInitialQuantities={showInitialQuantities}
               initial={
                 product
                   ? {
@@ -300,6 +303,12 @@ export function ProductFormModal({
                       packagingConversionFactor:
                         product.packagingConversionFactor,
                       minStock: product.minStock,
+                      initialStock: showInitialQuantities
+                        ? product.initialStock
+                        : undefined,
+                      initialOpenQuantity: showInitialQuantities
+                        ? product.initialOpenQuantity
+                        : undefined,
                       packagingParentProductId:
                         product.packagingParentProductId,
                       packagingParentQuantity: product.packagingParentQuantity,

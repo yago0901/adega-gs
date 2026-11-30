@@ -23,6 +23,7 @@ export async function openStockBottleInTransaction(
     where: {
       id: productId,
       active: true,
+      isDraft: false,
     },
     include: {
       stockItem: {

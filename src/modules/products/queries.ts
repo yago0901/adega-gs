@@ -25,7 +25,13 @@ export async function listCategoriesByName() {
 
 export async function listActiveStockItemsForProductForm() {
   return prisma.stockItem.findMany({
-    where: { active: true },
+    where: {
+      active: true,
+      OR: [
+        { products: { none: {} } },
+        { products: { some: { active: true, isDraft: false } } },
+      ],
+    },
     orderBy: { name: "asc" },
     select: {
       id: true,
@@ -90,12 +96,22 @@ export async function getProductByIdForEdit(id: string) {
           unit: true,
           minStock: true,
           purchaseCost: true,
+          balance: {
+            select: {
+              quantity: true,
+            },
+          },
         },
       },
       stockPackaging: {
         select: {
           name: true,
           conversionFactor: true,
+          balance: {
+            select: {
+              quantity: true,
+            },
+          },
         },
       },
       packagingChildProduct: {

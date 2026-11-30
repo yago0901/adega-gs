@@ -299,7 +299,7 @@ async function EditProductContent({
 
         <p className="mt-4 text-xs text-slate-500">
           O saldo físico não pode ser alterado nesta tela. Entradas,
-          perdas, aberturas e ajustes continuam no módulo Estoque.
+          perdas e aberturas continuam no módulo Estoque.
         </p>
       </div>
     </main>

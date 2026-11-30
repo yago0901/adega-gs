@@ -87,9 +87,9 @@ export async function createProduct(formData: FormData) {
 }
 
 export async function updateProduct(id: string, formData: FormData) {
-  await requireModuleAccess("PRODUCTS");
+  const session = await requireModuleAccess("PRODUCTS");
 
-  await updateProductRecord(id, formData);
+  await updateProductRecord(id, formData, session.user.id);
 
   revalidatePath("/dashboard/products");
   revalidatePath(`/dashboard/products/${id}/edit`);
@@ -255,6 +255,12 @@ export async function getProductEditDataAction(id: string) {
         ? String(product.stockItem.purchaseCost.toNumber() * conversionFactor)
         : "0",
       hasStockItem: Boolean(product.stockItem),
+      initialStock: product.stockPackaging
+        ? String(product.stockPackaging.balance?.quantity.toNumber() ?? 0)
+        : String(product.stockItem?.balance?.quantity.toNumber() ?? 0),
+      initialOpenQuantity: product.stockPackaging
+        ? String(product.stockItem?.balance?.quantity.toNumber() ?? 0)
+        : "0",
       packagingParentProductId: packagingParent?.id ?? "",
       packagingParentQuantity:
         packagingParent?.packagingChildQuantity?.toString() ?? "",
@@ -298,7 +304,7 @@ export async function saveProduct(formData: FormData, id?: string) {
 
   try {
     if (id) {
-      await updateProductRecord(id, formData);
+      await updateProductRecord(id, formData, session.user.id);
       revalidatePath(`/dashboard/products/${id}/edit`);
       revalidatePath("/dashboard/stock");
       revalidatePath("/dashboard/stock/movements");
@@ -331,10 +337,10 @@ export async function approveAndSaveDraftProduct(
   formData: FormData,
   id: string,
 ) {
-  await requireModuleAccess("PRODUCTS");
+  const session = await requireModuleAccess("PRODUCTS");
 
   try {
-    await updateProductRecord(id, formData);
+    await updateProductRecord(id, formData, session.user.id);
     await approveDraftProduct(id);
 
     const nextId = await getFirstDraftProductId(id);

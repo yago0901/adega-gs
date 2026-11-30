@@ -8,10 +8,10 @@ import {
   listStockMovements,
 } from "@/modules/stock/list";
 import { requireModuleAccess } from "@/lib/permissions";
+import { searchStockMutationProducts } from "@/modules/stock/queries";
 import {
   openCommercialPackagingRecord,
   openStockBottleRecord,
-  registerStockAdjustmentRecord,
   registerStockEntryRecord,
   registerStockLossRecord,
 } from "@/modules/stock/service";
@@ -49,12 +49,9 @@ export async function registerStockLoss(formData: FormData) {
   revalidateStockPages();
 }
 
-export async function registerStockAdjustment(formData: FormData) {
-  const session = await requireModuleAccess("STOCK");
-
-  await registerStockAdjustmentRecord(formData, session.user.id);
-
-  revalidateStockPages();
+export async function searchStockMutationProductsAction(search: string) {
+  await requireModuleAccess("STOCK");
+  return searchStockMutationProducts(search);
 }
 
 export async function openCommercialPackaging(formData: FormData) {

@@ -43,6 +43,7 @@ async function fetchStockMutationProduct(productId: string) {
     where: {
       id: productId,
       active: true,
+      isDraft: false,
     },
     include: {
       stockItem: {
@@ -249,109 +250,6 @@ export async function registerStockLossRecord(
         data: {
           type: "LOSS",
           quantity: quantity.negated(),
-          unit: product.stockItem!.unit,
-          reason,
-          stockItemId: product.stockItem!.id,
-          userId,
-        },
-      });
-    }
-  });
-}
-
-export async function registerStockAdjustmentRecord(
-  formData: FormData,
-  userId: string,
-) {
-  const productId = getText(formData, "productId");
-  const newQuantity = getQuantity(formData, true);
-  const reason = getReason(formData);
-
-  const { product, target } = await getProduct(productId, formData);
-
-  await prisma.$transaction(async (tx) => {
-    if (usesPackagingBalance(product, target)) {
-      const packaging = product.stockPackaging!;
-      const balance = await tx.stockPackagingBalance.findUnique({
-        where: {
-          stockPackagingId: packaging.id,
-        },
-      });
-
-      if (!balance) {
-        throw new Error("Saldo da embalagem não encontrado.");
-      }
-
-      const difference = newQuantity.minus(balance.quantity);
-
-      if (difference.equals(0)) {
-        throw new Error("A quantidade informada já é o saldo atual.");
-      }
-
-      const result = await tx.stockPackagingBalance.updateMany({
-        where: {
-          stockPackagingId: packaging.id,
-          quantity: balance.quantity,
-        },
-        data: {
-          quantity: newQuantity,
-        },
-      });
-
-      if (result.count !== 1) {
-        throw new Error(
-          "O estoque foi alterado por outra operação. Atualize a página e tente novamente.",
-        );
-      }
-
-      await tx.stockMovement.create({
-        data: {
-          type: "ADJUSTMENT",
-          quantity: difference,
-          unit: "UNIT",
-          reason,
-          stockItemId: product.stockItem!.id,
-          stockPackagingId: packaging.id,
-          userId,
-        },
-      });
-    } else {
-      const balance = await tx.stockBalance.findUnique({
-        where: {
-          stockItemId: product.stockItem!.id,
-        },
-      });
-
-      if (!balance) {
-        throw new Error("Saldo do item de estoque não encontrado.");
-      }
-
-      const difference = newQuantity.minus(balance.quantity);
-
-      if (difference.equals(0)) {
-        throw new Error("A quantidade informada já é o saldo atual.");
-      }
-
-      const result = await tx.stockBalance.updateMany({
-        where: {
-          stockItemId: product.stockItem!.id,
-          quantity: balance.quantity,
-        },
-        data: {
-          quantity: newQuantity,
-        },
-      });
-
-      if (result.count !== 1) {
-        throw new Error(
-          "O estoque foi alterado por outra operação. Atualize a página e tente novamente.",
-        );
-      }
-
-      await tx.stockMovement.create({
-        data: {
-          type: "ADJUSTMENT",
-          quantity: difference,
           unit: product.stockItem!.unit,
           reason,
           stockItemId: product.stockItem!.id,

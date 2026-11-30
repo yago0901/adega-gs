@@ -48,7 +48,7 @@ async function MovementsContent() {
         </h1>
 
         <p className="mt-1 text-sm text-slate-500">
-          Consulte entradas, saídas, ajustes e demais movimentações com busca e
+          Consulte entradas, saídas, perdas e demais movimentações com busca e
           filtros.
         </p>
       </div>

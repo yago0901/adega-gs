@@ -9,6 +9,7 @@ import {
   type ListQueryInput,
   type PaginatedResult,
 } from "@/lib/list-query";
+import { isLowStock } from "@/shared/stock";
 
 export type StockListItem = {
   id: string;
@@ -52,6 +53,7 @@ export async function listStockItems(
 
   const where: Prisma.ProductWhereInput = {
     active: true,
+    isDraft: false,
     stockItemId: { not: null },
   };
 
@@ -115,7 +117,7 @@ export async function listStockItems(
       openQuantity,
       minStock,
       unit: product.stockItem?.unit ?? "UNIT",
-      isLow: available <= minStock,
+      isLow: isLowStock(available, minStock),
       canOpenPackaging: isCommercialPackaging,
       canOpenBottle:
         Boolean(packaging) &&
