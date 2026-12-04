@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import SignOutButton from "@/app/dashboard/sign-out-button";
 
 import { requireModuleAccess } from "@/lib/permissions";
 import { getMotoboyById } from "@/modules/motoboys/service";
@@ -45,12 +46,15 @@ async function EditMotoboyContent({
   return (
     <main className="space-y-5">
       <div className="mx-auto max-w-3xl">
-        <Link
-          href="/dashboard/motoboys"
-          className="text-sm text-emerald-700 hover:underline"
-        >
-          ← Voltar para motoboys
-        </Link>
+        <div className="flex items-center justify-between gap-4">
+          <Link
+            href="/dashboard/motoboys"
+            className="text-sm text-emerald-700 hover:underline"
+          >
+            ← Voltar para motoboys
+          </Link>
+          <SignOutButton />
+        </div>
 
         <h1 className="mt-4 text-2xl font-bold">
           Editar motoboy

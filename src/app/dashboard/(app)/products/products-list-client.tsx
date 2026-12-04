@@ -11,6 +11,7 @@ import { SortableHeader } from "@/components/data-table/sortable-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import SignOutButton from "@/app/dashboard/sign-out-button";
 import {
   Table,
   TableBody,
@@ -311,6 +312,8 @@ export function ProductsListClient({
               + Novo produto
             </button>
           ) : null}
+
+          <SignOutButton />
         </div>
       </div>
 

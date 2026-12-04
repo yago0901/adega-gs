@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import SignOutButton from "@/app/dashboard/sign-out-button";
 
 import { requireModuleAccess } from "@/lib/permissions";
 import { listFiados } from "@/modules/fiados/list";
@@ -27,12 +28,16 @@ async function FiadosContent() {
 
   return (
     <main className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold">Fiados</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Consulte as dívidas em aberto dos clientes e acompanhe os
-          recebimentos.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">Fiados</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Consulte as dívidas em aberto dos clientes e acompanhe os
+            recebimentos.
+          </p>
+        </div>
+
+        <SignOutButton />
       </div>
 
       <FiadosListClient initial={initial} />

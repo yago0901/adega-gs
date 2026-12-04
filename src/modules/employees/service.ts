@@ -83,6 +83,27 @@ export function parseCreateEmployeeInput(
   };
 }
 
+export function findUnauthorizedGrant(
+  input: { modules: EmployeeModule[]; canManageCashRegister: boolean },
+  scope: { isAdmin: boolean; modules: Set<string>; canManageCashRegister: boolean },
+): string | null {
+  if (scope.isAdmin) return null;
+
+  if (input.modules.some((module) => !scope.modules.has(module))) {
+    return "Você só pode dar acesso aos módulos que você também possui.";
+  }
+
+  if (
+    input.canManageCashRegister &&
+    input.modules.includes("POS") &&
+    !scope.canManageCashRegister
+  ) {
+    return "Você não pode liberar o gerenciamento de caixa para outro funcionário.";
+  }
+
+  return null;
+}
+
 export async function createEmployeeRecord(input: CreateEmployeeInput) {
   const existingEmail = await prisma.user.findUnique({
     where: { email: input.email },

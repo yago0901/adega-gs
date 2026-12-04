@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import SignOutButton from "@/app/dashboard/sign-out-button";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -179,13 +180,16 @@ export function MotoboysListClient({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="rounded-lg bg-emerald-600 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-700"
-        >
-          + Novo motoboy
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="rounded-lg bg-emerald-600 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-700"
+          >
+            + Novo motoboy
+          </button>
+          <SignOutButton />
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">

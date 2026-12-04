@@ -6,6 +6,7 @@ import { ListPagination } from "@/components/data-table/list-pagination";
 import { SortableHeader } from "@/components/data-table/sortable-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import SignOutButton from "@/app/dashboard/sign-out-button";
 import {
   Select,
   SelectContent,
@@ -115,13 +116,16 @@ export function ClientsListClient({ initial }: ClientsListClientProps) {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="rounded-lg bg-emerald-600 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-700"
-        >
-          + Novo cliente
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="rounded-lg bg-emerald-600 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-700"
+          >
+            + Novo cliente
+          </button>
+          <SignOutButton />
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-3">

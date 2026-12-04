@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import SignOutButton from "@/app/dashboard/sign-out-button";
 import { connection } from "next/server";
 
 import { Badge } from "@/components/ui/badge";
@@ -74,7 +75,10 @@ async function FinanceContent() {
             </p>
           </div>
 
-          <PaymentFeesModal initialFees={data.paymentFees} />
+          <div className="flex items-center gap-2">
+            <PaymentFeesModal initialFees={data.paymentFees} />
+            <SignOutButton />
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">

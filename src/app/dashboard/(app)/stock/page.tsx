@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import SignOutButton from "@/app/dashboard/sign-out-button";
 import { connection } from "next/server";
 
 import { requireModuleAccess } from "@/lib/permissions";
@@ -106,12 +107,15 @@ async function StockContent() {
           </p>
         </div>
 
-        <Link
-          href="/dashboard/stock/movements"
-          className="rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-semibold hover:bg-slate-50"
-        >
-          Histórico de movimentações
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/dashboard/stock/movements"
+            className="rounded-lg border border-slate-300 bg-white px-5 py-3 text-sm font-semibold hover:bg-slate-50"
+          >
+            Histórico de movimentações
+          </Link>
+          <SignOutButton />
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">

@@ -1,7 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
 import Link from "next/link";
+import SignOutButton from "./sign-out-button";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ListPagination } from "@/components/data-table/list-pagination";
 import { Badge } from "@/components/ui/badge";
@@ -46,7 +46,6 @@ type DashboardClientProps = {
   initialDeliveries: PaginatedResult<DashboardDeliveryItem>;
   initialSales: PaginatedResult<DashboardSaleItem>;
   menu: MenuItem[];
-  signOutSlot: ReactNode;
 };
 
 function hasModule(modules: string[], moduleName: string, isAdmin: boolean) {
@@ -451,7 +450,6 @@ export function DashboardClient({
   initialDeliveries,
   initialSales,
   menu,
-  signOutSlot,
 }: DashboardClientProps) {
   const canPos = hasModule(modules, "POS", isAdmin);
   const canStock = hasModule(modules, "STOCK", isAdmin);
@@ -535,7 +533,7 @@ export function DashboardClient({
               tone={item.tone}
             />
           ))}
-          {signOutSlot}
+          <SignOutButton />
         </div>
       </header>
 

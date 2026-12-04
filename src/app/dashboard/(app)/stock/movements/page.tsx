@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import SignOutButton from "@/app/dashboard/sign-out-button";
 import { connection } from "next/server";
 
 import { requireModuleAccess } from "@/lib/permissions";
@@ -36,12 +37,15 @@ async function MovementsContent() {
   return (
     <main className="space-y-5">
       <div>
-        <Link
-          href="/dashboard/stock"
-          className="text-sm text-emerald-700 hover:underline"
-        >
-          ← Voltar para estoque
-        </Link>
+        <div className="flex items-center justify-between gap-4">
+          <Link
+            href="/dashboard/stock"
+            className="text-sm text-emerald-700 hover:underline"
+          >
+            ← Voltar para estoque
+          </Link>
+          <SignOutButton />
+        </div>
 
         <h1 className="mt-2 text-2xl font-bold">
           Histórico de movimentações

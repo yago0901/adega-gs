@@ -1,6 +1,7 @@
 
 import Link from "next/link";
 import { Suspense } from "react";
+import SignOutButton from "@/app/dashboard/sign-out-button";
 import { notFound } from "next/navigation";
 
 import { CurrencyFormField } from "@/components/ui/currency-form-field";
@@ -99,12 +100,15 @@ async function EditProductContent({
   return (
     <main className="space-y-5">
       <div className="mx-auto max-w-3xl">
-        <Link
-          href="/dashboard/products"
-          className="text-sm text-emerald-700 hover:underline"
-        >
-          ← Voltar para produtos
-        </Link>
+        <div className="flex items-center justify-between gap-4">
+          <Link
+            href="/dashboard/products"
+            className="text-sm text-emerald-700 hover:underline"
+          >
+            ← Voltar para produtos
+          </Link>
+          <SignOutButton />
+        </div>
 
         <h1 className="mt-4 text-2xl font-bold">Editar produto</h1>
 

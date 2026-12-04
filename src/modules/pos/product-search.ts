@@ -63,6 +63,11 @@ const productInclude = {
               stockItem: {
                 include: {
                   balance: true,
+                  packagings: {
+                    include: {
+                      balance: true,
+                    },
+                  },
                 },
               },
             },
@@ -100,6 +105,11 @@ const productInclude = {
                       stockItem: {
                         include: {
                           balance: true,
+                          packagings: {
+                            include: {
+                              balance: true,
+                            },
+                          },
                         },
                       },
                     },
@@ -161,6 +171,15 @@ const productInclude = {
   packagingParentProducts: {
     select: {
       id: true,
+      stockItem: {
+        select: {
+          balance: {
+            select: {
+              quantity: true,
+            },
+          },
+        },
+      },
     },
   },
 } satisfies Prisma.ProductInclude;
@@ -180,15 +199,39 @@ function getDirectStock(
   return Number(stockItem?.balance?.quantity.toString() ?? 0);
 }
 
+type StockItemForSaleQuantity = {
+  unit: string;
+  balance: { quantity: Prisma.Decimal } | null;
+  packagings?: {
+    conversionFactor: Prisma.Decimal;
+    balance: { quantity: Prisma.Decimal } | null;
+  }[];
+};
+
+// ml em aberto + ml das garrafas fechadas (cada uma vira o conversionFactor em ml na venda).
+function getStockItemSaleQuantity(stockItem: StockItemForSaleQuantity) {
+  const openBalance = Number(stockItem.balance?.quantity.toString() ?? 0);
+
+  if (stockItem.unit !== "ML" || !stockItem.packagings) return openBalance;
+
+  const closedVolume = stockItem.packagings.reduce(
+    (sum, packaging) =>
+      sum +
+      Number(packaging.conversionFactor.toString()) *
+        Number(packaging.balance?.quantity.toString() ?? 0),
+    0,
+  );
+
+  return openBalance + closedVolume;
+}
+
 function getOptionAvailability(
   option: NonNullable<
     ProductWithRelations["composition"]
   >["groups"][number]["options"][number],
 ) {
   const required = Number(option.quantity.toString());
-  const available = Number(
-    option.stockItem.balance?.quantity.toString() ?? 0,
-  );
+  const available = getStockItemSaleQuantity(option.stockItem);
 
   if (required <= 0) return 0;
 
@@ -345,8 +388,11 @@ function formatPosProduct(product: ProductWithRelations): PosProductListItem {
     unit: "UNIT",
     stock: String(stock),
     canOpenFromPackaging:
-      Boolean(product.stockPackaging) ||
-      product.packagingParentProducts.length > 0,
+      !product.stockPackaging &&
+      product.packagingParentProducts.some(
+        (parent) =>
+          Number(parent.stockItem?.balance?.quantity.toString() ?? 0) > 0,
+      ),
     composition:
       product.type === "COMBO"
         ? formatComboChoiceGroups(product.comboChoiceGroups)

@@ -1,13 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAdmin } from "@/lib/permissions";
+import { requireEmployeesManager } from "@/lib/permissions";
 import {
   listEmployees,
   type EmployeeListInput,
 } from "@/modules/employees/list";
 import {
   createEmployeeRecord,
+  findUnauthorizedGrant,
   parseCreateEmployeeInput,
   parseUpdateEmployeeInput,
   toggleEmployeeStatusRecord,
@@ -15,12 +16,18 @@ import {
 } from "@/modules/employees/service";
 
 export async function createEmployee(formData: FormData) {
-  await requireAdmin();
+  const { scope } = await requireEmployeesManager();
 
   const parsed = parseCreateEmployeeInput(formData);
 
   if ("error" in parsed) {
     return { error: parsed.error };
+  }
+
+  const grantError = findUnauthorizedGrant(parsed, scope);
+
+  if (grantError) {
+    return { error: grantError };
   }
 
   const result = await createEmployeeRecord(parsed);
@@ -36,12 +43,18 @@ export async function createEmployee(formData: FormData) {
 }
 
 export async function updateEmployee(formData: FormData) {
-  await requireAdmin();
+  const { scope } = await requireEmployeesManager();
 
   const parsed = parseUpdateEmployeeInput(formData);
 
   if ("error" in parsed) {
     return { error: parsed.error };
+  }
+
+  const grantError = findUnauthorizedGrant(parsed, scope);
+
+  if (grantError) {
+    return { error: grantError };
   }
 
   const result = await updateEmployeeRecord(parsed);
@@ -57,12 +70,12 @@ export async function updateEmployee(formData: FormData) {
 }
 
 export async function listEmployeesAction(input: EmployeeListInput = {}) {
-  await requireAdmin();
+  await requireEmployeesManager();
   return listEmployees(input);
 }
 
 export async function toggleEmployeeStatus(employeeId: string) {
-  await requireAdmin();
+  await requireEmployeesManager();
 
   const result = await toggleEmployeeStatusRecord(employeeId);
 

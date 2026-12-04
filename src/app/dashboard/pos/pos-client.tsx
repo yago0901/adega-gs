@@ -764,12 +764,13 @@ export default function PosClient({
   });
 
   function addProduct(product: Product) {
-    if (
-      Number(product.stock) <= 0 &&
-      product.type !== "FRACTIONAL" &&
-      !product.canOpenFromPackaging
-    ) {
-      showToast("Este produto está sem estoque suficiente.", "error");
+    if (Number(product.stock) <= 0 && !product.canOpenFromPackaging) {
+      showToast(
+        product.type === "FRACTIONAL"
+          ? "Não será possível a venda: não há ml em aberto nem garrafas fechadas para converter."
+          : "Este produto está sem estoque suficiente.",
+        "error",
+      );
       return;
     }
 
@@ -1930,7 +1931,7 @@ export default function PosClient({
               </>
             ) : null}
 
-            <SignOutButton variant="text" />
+            <SignOutButton />
           </div>
         </div>
       </header>
@@ -2291,11 +2292,7 @@ export default function PosClient({
                       key={product.id}
                       type="button"
                       disabled={
-                        (
-                          stock <= 0 &&
-                          product.type !== "FRACTIONAL" &&
-                          !product.canOpenFromPackaging
-                        ) ||
+                        (stock <= 0 && !product.canOpenFromPackaging) ||
                         isSaleAwaitingConfirmation
                       }
                       onClick={() => addProduct(product)}

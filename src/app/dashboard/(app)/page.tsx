@@ -8,7 +8,6 @@ import {
   listDashboardTodaySales,
 } from "@/modules/dashboard/queries";
 import { DashboardClient } from "../dashboard-client";
-import SignOutButton from "../sign-out-button";
 
 export const metadata = {
   title: "Dashboard | Adega GS",
@@ -38,7 +37,6 @@ async function DashboardContent() {
       initialDeliveries={initialDeliveries}
       initialSales={initialSales}
       menu={menu}
-      signOutSlot={<SignOutButton />}
     />
   );
 }

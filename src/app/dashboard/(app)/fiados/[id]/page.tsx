@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import SignOutButton from "@/app/dashboard/sign-out-button";
 
 import { requireModuleAccess } from "@/lib/permissions";
 import { loadFiadoCustomerDetails } from "@/modules/fiados/queries";
@@ -85,7 +86,10 @@ async function FiadoDetailsContent({ params }: PageProps) {
             </p>
           </div>
 
-          <FiadoActions customer={customer} showDetailsLink={false} />
+          <div className="flex items-center gap-2">
+            <FiadoActions customer={customer} showDetailsLink={false} />
+            <SignOutButton />
+          </div>
         </div>
 
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

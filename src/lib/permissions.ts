@@ -79,6 +79,45 @@ export async function requireAdmin() {
   return session;
 }
 
+export type EmployeesManagerScope = {
+  isAdmin: boolean;
+  modules: Set<string>;
+  canManageCashRegister: boolean;
+};
+
+export async function requireEmployeesManager(): Promise<{
+  session: Awaited<ReturnType<typeof requireModuleAccess>>;
+  scope: EmployeesManagerScope;
+}> {
+  const session = await requireModuleAccess("EMPLOYEES");
+
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: {
+      role: true,
+      accesses: {
+        select: {
+          module: true,
+          canManageCashRegister: true,
+        },
+      },
+    },
+  });
+
+  const accesses = user?.accesses ?? [];
+
+  return {
+    session,
+    scope: {
+      isAdmin: user?.role === "ADMIN",
+      modules: new Set(accesses.map((access) => access.module)),
+      canManageCashRegister: accesses.some(
+        (access) => access.module === "POS" && access.canManageCashRegister,
+      ),
+    },
+  };
+}
+
 export async function requireCashRegisterManagement() {
   const session = await requireModuleAccess("POS");
 

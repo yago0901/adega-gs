@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import SignOutButton from "@/app/dashboard/sign-out-button";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -55,11 +56,15 @@ async function SettingsContent() {
 
   return (
     <main className="max-w-3xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold">Preferências</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Impressão do caixa, download do agente e ajustes deste computador.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">Preferências</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Impressão do caixa, download do agente e ajustes deste computador.
+          </p>
+        </div>
+
+        <SignOutButton />
       </div>
 
       <SettingsClient />

@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import SignOutButton from "@/app/dashboard/sign-out-button";
 import { connection } from "next/server";
 import { requireModuleAccess } from "@/lib/permissions";
 import {
@@ -28,11 +29,15 @@ async function HistoryContent() {
 
   return (
     <main className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold">Histórico</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Vendas, créditos e sessões de caixa com filtros e paginação.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">Histórico</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Vendas, créditos e sessões de caixa com filtros e paginação.
+          </p>
+        </div>
+
+        <SignOutButton />
       </div>
 
       <HistoryClient

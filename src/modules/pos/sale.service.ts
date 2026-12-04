@@ -1071,7 +1071,7 @@ export async function finalizeSaleRecord(
 
         if (packaging.balance.quantity.lt(quantityToOpen)) {
           throw new Error(
-            `Estoque insuficiente de garrafas fechadas de ${consumption.name}.`,
+            `Não será possível a venda: não há garrafas fechadas suficientes de ${consumption.name} para converter em ml abertos.`,
           );
         }
 

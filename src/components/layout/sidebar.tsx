@@ -83,11 +83,13 @@ function NavLinks({
 
 export function Sidebar({ menu }: SidebarProps) {
   const pathname = usePathname();
-  const [open, setOpen] = useState(false);
+  // O menu fica aberto apenas na rota em que foi aberto; ao navegar, fecha sozinho.
+  const [openedAtPath, setOpenedAtPath] = useState<string | null>(null);
+  const open = openedAtPath === pathname;
 
-  useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
+  function setOpen(value: boolean) {
+    setOpenedAtPath(value ? pathname : null);
+  }
 
   useEffect(() => {
     if (!open) return;
