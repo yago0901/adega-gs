@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { PasswordInput } from "@/components/ui/password-input";
 import { createEmployee, updateEmployee } from "./actions";
 
 const modules = [
@@ -178,9 +179,8 @@ export function EmployeeForm({
                 <label className="mb-2 block text-sm font-medium text-slate-700">
                   Senha inicial *
                 </label>
-                <input
+                <PasswordInput
                   name="password"
-                  type="password"
                   required
                   minLength={8}
                   maxLength={128}

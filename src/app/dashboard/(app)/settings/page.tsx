@@ -55,12 +55,12 @@ async function SettingsContent() {
   }
 
   return (
-    <main className="max-w-3xl space-y-5">
+    <main className="max-w-6xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Preferências</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Impressão do caixa, download do agente e ajustes deste computador.
+            Senha, impressão do caixa, agente de impressão e backup do sistema.
           </p>
         </div>
 

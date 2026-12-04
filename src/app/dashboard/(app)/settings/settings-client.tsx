@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { changePassword } from "@/lib/auth-client";
+import { BackupCard } from "./backup-card";
 import {
   PRINT_AGENT_DOWNLOAD_URL,
   PRINT_AGENT_REPO_URL,
@@ -154,7 +155,7 @@ export function SettingsClient() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="grid gap-6 xl:grid-cols-2">
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
         <div>
           <h2 className="text-lg font-semibold text-slate-900">
@@ -166,7 +167,7 @@ export function SettingsClient() {
           </p>
         </div>
 
-        <div className="mt-5 grid gap-4 sm:grid-cols-3">
+        <div className="mt-5 grid gap-4">
           <div>
             <label className="mb-1.5 block text-sm font-medium text-slate-700">
               Senha atual
@@ -506,6 +507,7 @@ export function SettingsClient() {
         )}
       </section>
 
+      <BackupCard />
     </div>
   );
 }
