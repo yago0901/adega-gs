@@ -73,18 +73,28 @@ export function SearchableProductSelect({
     enabled: !localOptions && isOpen && canSearch,
   });
 
-  useEffect(() => {
+  // Sincroniza o texto exibido quando `value`/`initialLabel` mudam por fora
+  // (ex.: limpar a seleção ou abrir a edição), ajustando o estado durante o render.
+  const [syncedProps, setSyncedProps] = useState<{
+    value: string;
+    initialLabel: string;
+  } | null>(null);
+
+  if (
+    syncedProps === null ||
+    syncedProps.value !== value ||
+    syncedProps.initialLabel !== initialLabel
+  ) {
+    setSyncedProps({ value, initialLabel });
+
     if (!value) {
       setSelectedName("");
       setQuery("");
-      return;
-    }
-
-    if (initialLabel) {
+    } else if (initialLabel) {
       setSelectedName(initialLabel);
       setQuery(initialLabel);
     }
-  }, [value, initialLabel]);
+  }
 
   useEffect(() => {
     function handlePointerDown(event: MouseEvent) {

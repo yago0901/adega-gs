@@ -219,10 +219,99 @@ export async function updateCustomerRecord(
   });
 }
 
+const MAX_BULK_FEE_CUSTOMERS = 500;
+
+export function parseBulkDeliveryFeeInput(input: {
+  customerIds: unknown;
+  deliveryFee: unknown;
+}) {
+  if (!Array.isArray(input.customerIds) || input.customerIds.length === 0) {
+    throw new Error("Selecione pelo menos um cliente.");
+  }
+
+  const customerIds = Array.from(
+    new Set(
+      input.customerIds.filter(
+        (id): id is string => typeof id === "string" && id.trim().length > 0,
+      ),
+    ),
+  );
+
+  if (customerIds.length === 0) {
+    throw new Error("Selecione pelo menos um cliente.");
+  }
+
+  if (customerIds.length > MAX_BULK_FEE_CUSTOMERS) {
+    throw new Error(
+      `Selecione no máximo ${MAX_BULK_FEE_CUSTOMERS} clientes por vez.`,
+    );
+  }
+
+  const feeRaw = String(input.deliveryFee ?? "")
+    .trim()
+    .replace(",", ".");
+
+  if (!/^\d+(\.\d{1,2})?$/.test(feeRaw)) {
+    throw new Error("Informe uma taxa de entrega válida.");
+  }
+
+  const deliveryFee = new Prisma.Decimal(feeRaw);
+
+  if (deliveryFee.lt(0) || deliveryFee.gt("9999999999.99")) {
+    throw new Error("A taxa de entrega informada é inválida.");
+  }
+
+  return { customerIds, deliveryFee };
+}
+
+/**
+ * Atualiza a taxa de entrega do endereço padrão de cada cliente ativo informado
+ * (o mesmo endereço exibido na lista de clientes).
+ */
+export async function updateCustomersDeliveryFeeRecord(
+  customerIds: string[],
+  deliveryFee: Prisma.Decimal,
+) {
+  const customers = await prisma.customer.findMany({
+    where: { id: { in: customerIds }, active: true },
+    select: {
+      id: true,
+      addresses: {
+        orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+        take: 1,
+        select: { id: true },
+      },
+    },
+  });
+
+  const addressIds = customers.flatMap((customer) =>
+    customer.addresses.map((address) => address.id),
+  );
+
+  if (addressIds.length > 0) {
+    await prisma.customerAddress.updateMany({
+      where: { id: { in: addressIds } },
+      data: { deliveryFee },
+    });
+  }
+
+  return {
+    updatedCount: addressIds.length,
+    skippedCount: customerIds.length - addressIds.length,
+  };
+}
+
 export async function deactivateCustomerRecord(id: string) {
   await prisma.customer.update({
     where: { id },
     data: { active: false },
+  });
+}
+
+export async function reactivateCustomerRecord(id: string) {
+  await prisma.customer.update({
+    where: { id },
+    data: { active: true },
   });
 }
 

@@ -12,8 +12,11 @@ import {
   deactivateCustomerRecord,
   getActiveCustomerWithAddresses,
   parseCustomerAddresses,
+  parseBulkDeliveryFeeInput,
   parseCustomerPersonalData,
+  reactivateCustomerRecord,
   updateCustomerRecord,
+  updateCustomersDeliveryFeeRecord,
 } from "@/modules/customers/service";
 
 export async function listCustomersAction(input: CustomerListInput = {}) {
@@ -50,13 +53,73 @@ export async function updateCustomer(id: string, formData: FormData) {
   redirect("/dashboard/clients");
 }
 
+export async function updateCustomersDeliveryFeeAction(input: {
+  customerIds: string[];
+  deliveryFee: string;
+}) {
+  await requireModuleAccess("CUSTOMERS");
+
+  try {
+    const { customerIds, deliveryFee } = parseBulkDeliveryFeeInput(input);
+    const result = await updateCustomersDeliveryFeeRecord(
+      customerIds,
+      deliveryFee,
+    );
+
+    revalidatePath("/dashboard/clients");
+    revalidatePath("/dashboard/pos");
+
+    return { success: true as const, ...result };
+  } catch (error) {
+    return {
+      success: false as const,
+      error:
+        error instanceof Error
+          ? error.message
+          : "Não foi possível atualizar as taxas.",
+    };
+  }
+}
+
+function revalidateCustomerVisibility() {
+  revalidatePath("/dashboard/clients");
+  revalidatePath("/dashboard/pos");
+  revalidatePath("/dashboard/fiados");
+  revalidatePath("/dashboard");
+}
+
 export async function deactivateCustomer(id: string) {
   await requireModuleAccess("CUSTOMERS");
 
-  await deactivateCustomerRecord(id);
+  try {
+    await deactivateCustomerRecord(id);
+  } catch {
+    return {
+      success: false as const,
+      error: "Não foi possível desativar o cliente.",
+    };
+  }
 
-  revalidatePath("/dashboard/clients");
-  revalidatePath("/dashboard/pos");
+  revalidateCustomerVisibility();
+
+  return { success: true as const };
+}
+
+export async function reactivateCustomer(id: string) {
+  await requireModuleAccess("CUSTOMERS");
+
+  try {
+    await reactivateCustomerRecord(id);
+  } catch {
+    return {
+      success: false as const,
+      error: "Não foi possível ativar o cliente.",
+    };
+  }
+
+  revalidateCustomerVisibility();
+
+  return { success: true as const };
 }
 
 export async function getCustomerForEditAction(id: string) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
 const STORAGE_KEY = "adega-pos-toast";
@@ -64,14 +64,18 @@ function clearStoredToast() {
  * Deve ficar no layout do dashboard (não na page do PDV).
  * revalidatePath remonta a page e apagaria o toast se ele vivesse lá.
  */
+const subscribeNoop = () => () => {};
+
 export function PosToastHost() {
-  const [toast, setToast] = useState<PosToastPayload | null>(null);
-  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
+  // Lê o toast salvo na montagem; nada é renderizado até o portal existir (cliente).
+  const [toast, setToast] = useState<PosToastPayload | null>(readStoredToast);
+  const portalTarget = useSyncExternalStore<HTMLElement | null>(
+    subscribeNoop,
+    () => document.body,
+    () => null,
+  );
 
   useEffect(() => {
-    setPortalTarget(document.body);
-    setToast(readStoredToast());
-
     function onToast(event: Event) {
       const custom = event as CustomEvent<PosToastPayload>;
       if (custom.detail?.text) {
@@ -120,7 +124,7 @@ export function PosToastHost() {
     }, VISIBLE_MS);
 
     return () => window.clearTimeout(timer);
-  }, [toast?.createdAt, toast?.text, toast?.tone]);
+  }, [toast]);
 
   if (!portalTarget || !toast) return null;
 

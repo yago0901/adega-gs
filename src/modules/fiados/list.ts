@@ -117,7 +117,7 @@ export async function listFiados(
     },
   });
 
-  let items = customers
+  const items = customers
     .map((customer) => {
       const debitMovements = customer.accountMovements.filter(
         (movement) => movement.type === "DEBIT",

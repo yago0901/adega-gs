@@ -147,7 +147,7 @@ export function CategoryManager({
                 </h2>
 
                 <p className="mt-1 text-sm text-slate-500">
-                  A categoria "{selectedCategory.name}" possui{" "}
+                  A categoria &quot;{selectedCategory.name}&quot; possui{" "}
                   {selectedProducts.length} produto(s).
                 </p>
               </div>

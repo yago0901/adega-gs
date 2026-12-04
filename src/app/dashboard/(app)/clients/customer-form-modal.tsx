@@ -41,18 +41,10 @@ export function CustomerFormModal({
   >(undefined);
   const [formKey, setFormKey] = useState(0);
 
+  // O pai monta este modal apenas quando aberto, então o formulário de novo
+  // cliente já nasce limpo; o efeito só carrega os dados no modo de edição.
   useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    if (!customerId) {
-      setName("");
-      setPhone("");
-      setNotes("");
-      setInitialAddresses(undefined);
-      setError("");
-      setFormKey((current) => current + 1);
+    if (!open || !customerId) {
       return;
     }
 

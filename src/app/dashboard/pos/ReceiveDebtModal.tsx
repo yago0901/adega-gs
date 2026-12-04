@@ -59,8 +59,17 @@ export default function ReceiveDebtModal({
   onSuccess: (result: DebtPaymentSuccess) => void;
   initialCustomerId?: string;
 }) {
-  const [customerSearch, setCustomerSearch] = useState("");
-  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const initialCustomer = initialCustomerId
+    ? customers.find((item) => item.id === initialCustomerId)
+    : undefined;
+  const initialCustomerLookupId = initialCustomer?.id;
+
+  const [customerSearch, setCustomerSearch] = useState(
+    initialCustomer ? `${initialCustomer.name} — ${initialCustomer.phone}` : "",
+  );
+  const [selectedCustomerId, setSelectedCustomerId] = useState(
+    initialCustomer?.id ?? "",
+  );
   const [showCustomerOptions, setShowCustomerOptions] = useState(false);
 
   const [debtsData, setDebtsData] = useState<OpenDebtsResult | null>(null);
@@ -146,23 +155,9 @@ export default function ReceiveDebtModal({
         (decimalStringToCents(payment.amount) ?? 0) > 0,
     );
 
-  const handleSelectCustomer = useCallback((customer: Customer) => {
-    setCustomerSearch(`${customer.name} — ${customer.phone}`);
-    setSelectedCustomerId(customer.id);
-    setShowCustomerOptions(false);
-
-    setDebtsData(null);
-    setAmountToApply("");
-    setPayments([
-      {
-        paymentMethod: "CASH",
-        amount: "",
-      },
-    ]);
-    setError("");
-
+  const loadCustomerDebts = useCallback((customerId: string) => {
     startTransition(async () => {
-      const result = await getCustomerOpenDebts(customer.id);
+      const result = await getCustomerOpenDebts(customerId);
 
       if (!result.success) {
         setError(result.error);
@@ -187,17 +182,34 @@ export default function ReceiveDebtModal({
     });
   }, []);
 
+  const handleSelectCustomer = useCallback(
+    (customer: Customer) => {
+      setCustomerSearch(`${customer.name} — ${customer.phone}`);
+      setSelectedCustomerId(customer.id);
+      setShowCustomerOptions(false);
+
+      setDebtsData(null);
+      setAmountToApply("");
+      setPayments([
+        {
+          paymentMethod: "CASH",
+          amount: "",
+        },
+      ]);
+      setError("");
+
+      loadCustomerDebts(customer.id);
+    },
+    [loadCustomerDebts],
+  );
+
+  // Com cliente inicial (tela de fiados), o estado já nasce preenchido;
+  // o efeito só busca as dívidas em aberto.
   useEffect(() => {
-    if (!initialCustomerId) return;
+    if (!initialCustomerLookupId) return;
 
-    const customer = customers.find(
-      (item) => item.id === initialCustomerId,
-    );
-
-    if (customer) {
-      handleSelectCustomer(customer);
-    }
-  }, [initialCustomerId, customers, handleSelectCustomer]);
+    loadCustomerDebts(initialCustomerLookupId);
+  }, [initialCustomerLookupId, loadCustomerDebts]);
 
   function handlePaymentChange(
     index: number,

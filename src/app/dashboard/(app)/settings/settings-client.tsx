@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { changePassword } from "@/lib/auth-client";
 import {
-  DEFAULT_PRINT_SETTINGS,
   PRINT_AGENT_DOWNLOAD_URL,
   PRINT_AGENT_REPO_URL,
   fetchPrintAgentPrinters,
@@ -18,9 +22,17 @@ import {
   type WindowsPrinter,
 } from "@/lib/print-agent";
 
+const subscribeNoop = () => () => {};
+
 export function SettingsClient() {
-  const [settings, setSettings] = useState<PrintSettings>(DEFAULT_PRINT_SETTINGS);
-  const [hydrated, setHydrated] = useState(false);
+  // Lê o localStorage no cliente; o formulário só aparece depois da hidratação,
+  // então o HTML do servidor (placeholder) continua igual ao primeiro render.
+  const [settings, setSettings] = useState<PrintSettings>(loadPrintSettings);
+  const hydrated = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false,
+  );
   const [online, setOnline] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
   const [checking, setChecking] = useState(true);
@@ -36,11 +48,6 @@ export function SettingsClient() {
   const [passwordFeedback, setPasswordFeedback] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [isChangingPassword, startChangePassword] = useTransition();
-
-  useEffect(() => {
-    setSettings(loadPrintSettings());
-    setHydrated(true);
-  }, []);
 
   useEffect(() => {
     let cancelled = false;

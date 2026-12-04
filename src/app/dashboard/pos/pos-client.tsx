@@ -597,7 +597,6 @@ export default function PosClient({
     itemsTotal + (isDelivery && deliveryFeeCents !== null ? deliveryFeeAmount : 0);
 
   const totalCents = Math.round(total * 100);
-  const itemsTotalCents = Math.round(itemsTotal * 100);
 
   const paymentAmountsInCents = payments.map((payment) =>
     decimalStringToCents(payment.amount),

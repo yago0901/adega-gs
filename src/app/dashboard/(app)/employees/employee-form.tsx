@@ -83,8 +83,8 @@ export function EmployeeForm({
     const formData = new FormData(form);
 
     formData.delete("modules");
-    for (const module of selectedModules) {
-      formData.append("modules", module);
+    for (const moduleValue of selectedModules) {
+      formData.append("modules", moduleValue);
     }
 
     if (hasPosAccess && canManageCashRegister) {
