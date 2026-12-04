@@ -2,6 +2,16 @@
 
 import { useState } from "react";
 
+import {
+  SearchableProductMultiSelect,
+  type MultiSelectProduct,
+} from "../searchable-product-multi-select";
+import {
+  FixedConsumptionField,
+  buildFixedConsumptionRows,
+  type FixedConsumptionInitial,
+  type FixedConsumptionRow,
+} from "../fixed-consumption-field";
 import { SearchableProductSelect } from "../searchable-product-select";
 
 type StockItemOption = {
@@ -23,12 +33,25 @@ type CompositionOptionInitial = {
 type CompositionGroupInitial = {
   name: string;
   required: boolean;
+  total?: number;
   options: CompositionOptionInitial[];
 };
 
 type ComboItemInitial = {
   componentProductId: string;
   quantity: number | string;
+};
+
+type ComboChoiceOptionInitial = {
+  componentProductId: string;
+  quantity: number | string;
+};
+
+type ComboChoiceGroupInitial = {
+  name: string;
+  required: boolean;
+  total?: number;
+  options: ComboChoiceOptionInitial[];
 };
 
 type ProductTypeFieldsInitial = {
@@ -47,7 +70,10 @@ type ProductTypeFieldsInitial = {
   packagingChildProductName?: string;
   packagingChildQuantity?: string;
   compositionGroups?: CompositionGroupInitial[];
+  fixedConsumptions?: FixedConsumptionInitial[];
   comboItems?: ComboItemInitial[];
+  comboChoiceGroups?: ComboChoiceGroupInitial[];
+  comboItemNames?: Record<string, string>;
 };
 
 type Props = {
@@ -71,7 +97,8 @@ type CompositionOptionState = {
 type CompositionGroupState = {
   id: number;
   name: string;
-  required: boolean;
+  rule: ComboChoiceRule;
+  total: string;
   options: CompositionOptionState[];
 };
 
@@ -80,6 +107,58 @@ type ComboRowState = {
   componentProductId: string;
   quantity: string;
 };
+
+type ComboChoiceRule = "REQUIRED" | "OPTIONAL" | "CUSTOMER_QUANTITY";
+
+type ComboChoiceOptionState = {
+  id: number;
+  componentProductId: string;
+  componentName: string;
+  quantity: string;
+};
+
+type ComboChoiceGroupState = {
+  id: number;
+  name: string;
+  rule: ComboChoiceRule;
+  total: string;
+  options: ComboChoiceOptionState[];
+};
+
+function buildInitialComboChoiceGroups(
+  groups?: ComboChoiceGroupInitial[],
+): ComboChoiceGroupState[] {
+  if (!groups) {
+    return [];
+  }
+
+  return groups.map((group, groupIndex) => ({
+    id: groupIndex,
+    name: group.name,
+    rule: (group.total ?? 1) > 1
+      ? ("CUSTOMER_QUANTITY" as const)
+      : group.required
+        ? ("REQUIRED" as const)
+        : ("OPTIONAL" as const),
+    total: String(group.total ?? 1),
+    options:
+      group.options.length > 0
+        ? group.options.map((option, optionIndex) => ({
+            id: groupIndex * 1000 + optionIndex,
+            componentProductId: option.componentProductId,
+            componentName: "",
+            quantity: String(option.quantity ?? "1"),
+          }))
+        : [
+            {
+              id: groupIndex * 1000,
+              componentProductId: "",
+              componentName: "",
+              quantity: "1",
+            },
+          ],
+  }));
+}
 
 const unitLabels = {
   UNIT: "Unidade",
@@ -95,7 +174,8 @@ function buildInitialCompositionGroups(
       {
         id: 0,
         name: "Base",
-        required: true,
+        rule: "REQUIRED" as const,
+        total: "1",
         options: [{ id: 0, stockItemId: "", quantity: "" }],
       },
     ];
@@ -104,7 +184,12 @@ function buildInitialCompositionGroups(
   return groups.map((group, groupIndex) => ({
     id: groupIndex,
     name: group.name,
-    required: group.required,
+    rule: (group.total ?? 1) > 1
+      ? ("CUSTOMER_QUANTITY" as const)
+      : group.required
+        ? ("REQUIRED" as const)
+        : ("OPTIONAL" as const),
+    total: String(group.total ?? 1),
     options:
       group.options.length > 0
         ? group.options.map((option, optionIndex) => ({
@@ -149,6 +234,9 @@ export function ProductTypeFields({
     buildInitialComboRows(initial?.comboItems),
   );
   const [nextId, setNextId] = useState(1000);
+  const [comboChoiceGroups, setComboChoiceGroups] = useState<
+    ComboChoiceGroupState[]
+  >(() => buildInitialComboChoiceGroups(initial?.comboChoiceGroups));
 
   const [packagingParentProductId, setPackagingParentProductId] = useState(
     initial?.packagingParentProductId ?? "",
@@ -166,6 +254,10 @@ export function ProductTypeFields({
   const [compositionGroups, setCompositionGroups] = useState<
     CompositionGroupState[]
   >(() => buildInitialCompositionGroups(initial?.compositionGroups));
+
+  const [fixedConsumptions, setFixedConsumptions] = useState<
+    FixedConsumptionRow[]
+  >(() => buildFixedConsumptionRows(initial?.fixedConsumptions));
 
   function addComboRow() {
     const id = nextId;
@@ -192,6 +284,134 @@ export function ProductTypeFields({
     );
   }
 
+  function addComboChoiceGroup() {
+    const id = nextId;
+    setNextId((current) => current + 2);
+    setComboChoiceGroups((groups) => [
+      ...groups,
+      {
+        id,
+        name: "",
+        rule: "REQUIRED" as const,
+        total: "1",
+        options: [
+          {
+            id: id + 100000,
+            componentProductId: "",
+            componentName: "",
+            quantity: "1",
+          },
+        ],
+      },
+    ]);
+  }
+
+  function removeComboChoiceGroup(groupId: number) {
+    setComboChoiceGroups((groups) =>
+      groups.filter((group) => group.id !== groupId),
+    );
+  }
+
+  function updateComboChoiceGroup(
+    groupId: number,
+    changes: Partial<
+      Pick<ComboChoiceGroupState, "name" | "rule" | "total">
+    >,
+  ) {
+    setComboChoiceGroups((groups) =>
+      groups.map((group) =>
+        group.id === groupId ? { ...group, ...changes } : group,
+      ),
+    );
+  }
+
+  function addComboChoiceOption(groupId: number) {
+    const id = nextId + 200000;
+    setNextId((current) => current + 1);
+    setComboChoiceGroups((groups) =>
+      groups.map((group) =>
+        group.id === groupId
+          ? {
+              ...group,
+              options: [
+                ...group.options,
+                {
+                  id,
+                  componentProductId: "",
+                  componentName: "",
+                  quantity: "1",
+                },
+              ],
+            }
+          : group,
+      ),
+    );
+  }
+
+  function setComboChoiceProducts(
+    groupId: number,
+    selectedProducts: MultiSelectProduct[],
+  ) {
+    const baseId = nextId + 400000;
+    setNextId((current) => current + selectedProducts.length + 1);
+    setComboChoiceGroups((groups) =>
+      groups.map((group) => {
+        if (group.id !== groupId) return group;
+
+        const existing = new Map(
+          group.options.map((option) => [option.componentProductId, option]),
+        );
+
+        return {
+          ...group,
+          options: selectedProducts.map((product, index) => ({
+            id: existing.get(product.id)?.id ?? baseId + index,
+            componentProductId: product.id,
+            componentName: product.name,
+            quantity: "1",
+          })),
+        };
+      }),
+    );
+  }
+
+  function removeComboChoiceOption(groupId: number, optionId: number) {
+    setComboChoiceGroups((groups) =>
+      groups.map((group) =>
+        group.id === groupId
+          ? {
+              ...group,
+              options: group.options.filter(
+                (option) => option.id !== optionId,
+              ),
+            }
+          : group,
+      ),
+    );
+  }
+
+  function updateComboChoiceOption(
+    groupId: number,
+    optionId: number,
+    field: "componentProductId" | "quantity",
+    value: string,
+  ) {
+    setComboChoiceGroups((groups) =>
+      groups.map((group) =>
+        group.id === groupId
+          ? {
+              ...group,
+              options: group.options.map((option) =>
+                option.id === optionId
+                  ? { ...option, [field]: value }
+                  : option,
+              ),
+            }
+          : group,
+      ),
+    );
+  }
+
   function changePackagingMode(value: string) {
     setPackagingMode(value);
 
@@ -211,7 +431,8 @@ export function ProductTypeFields({
       {
         id,
         name: "",
-        required: true,
+        rule: "REQUIRED" as const,
+        total: "1",
         options: [
           {
             id: id + 100000,
@@ -237,11 +458,42 @@ export function ProductTypeFields({
     );
   }
 
-  function updateGroupRequired(groupId: number, required: boolean) {
+  function updateGroupSettings(
+    groupId: number,
+    changes: Partial<
+      Pick<CompositionGroupState, "rule" | "total">
+    >,
+  ) {
     setCompositionGroups((groups) =>
       groups.map((group) =>
-        group.id === groupId ? { ...group, required } : group,
+        group.id === groupId ? { ...group, ...changes } : group,
       ),
+    );
+  }
+
+  function setCompositionIngredients(
+    groupId: number,
+    selectedItems: MultiSelectProduct[],
+  ) {
+    const baseId = nextId + 500000;
+    setNextId((current) => current + selectedItems.length + 1);
+    setCompositionGroups((groups) =>
+      groups.map((group) => {
+        if (group.id !== groupId) return group;
+
+        const existing = new Map(
+          group.options.map((option) => [option.stockItemId, option]),
+        );
+
+        return {
+          ...group,
+          options: selectedItems.map((item, index) => ({
+            id: existing.get(item.id)?.id ?? baseId + index,
+            stockItemId: item.id,
+            quantity: "1",
+          })),
+        };
+      }),
     );
   }
 
@@ -312,16 +564,65 @@ export function ProductTypeFields({
   const compositionPayload = compositionGroups.map(
     (group, position) => ({
       name: group.name.trim(),
-      minSelections: group.required ? 1 : 0,
-      maxSelections: 1,
+      minSelections: group.rule === "OPTIONAL" ? 0 : 1,
+      maxSelections:
+        group.rule === "CUSTOMER_QUANTITY" ? Number(group.total) : 1,
+      total: group.rule === "CUSTOMER_QUANTITY" ? Number(group.total) : 1,
       position,
-      options: group.options.map((option, optionPosition) => ({
-        stockItemId: option.stockItemId,
-        quantity: option.quantity,
-        position: optionPosition,
-      })),
+      options: group.options
+        .filter(
+          (option) =>
+            group.rule !== "CUSTOMER_QUANTITY" || option.stockItemId,
+        )
+        .map((option, optionPosition) => ({
+          stockItemId: option.stockItemId,
+          quantity:
+            group.rule === "CUSTOMER_QUANTITY"
+              ? "1"
+              : option.quantity,
+          position: optionPosition,
+        })),
     }),
   );
+
+  const stockItemChoices: MultiSelectProduct[] = stockItems.map((item) => ({
+    id: item.id,
+    name: `${item.name} (${unitLabels[item.unit]})`,
+  }));
+
+  function stockItemLabel(stockItemId: string) {
+    return (
+      stockItemChoices.find((item) => item.id === stockItemId)?.name ??
+      "Ingrediente"
+    );
+  }
+
+  const comboChoicePayload = comboChoiceGroups.map((group, position) => ({
+    name: group.name.trim(),
+    minSelections: group.rule === "OPTIONAL" ? 0 : 1,
+    maxSelections:
+      group.rule === "CUSTOMER_QUANTITY" ? Number(group.total) : 1,
+    total: group.rule === "CUSTOMER_QUANTITY" ? Number(group.total) : 1,
+    position,
+    options: group.options
+      .filter(
+        (option) =>
+          group.rule !== "CUSTOMER_QUANTITY" || option.componentProductId,
+      )
+      .map((option, optionPosition) => ({
+        componentProductId: option.componentProductId,
+        quantity: 1,
+        position: optionPosition,
+      })),
+  }));
+
+  function resolveComponentName(productId: string) {
+    return (
+      products.find((product) => product.id === productId)?.name ??
+      initial?.comboItemNames?.[productId] ??
+      ""
+    );
+  }
 
   return (
     <>
@@ -641,9 +942,8 @@ export function ProductTypeFields({
           <h2 className="mb-2 font-bold">Ficha técnica da dose</h2>
 
           <p className="mb-4 text-sm text-slate-500">
-            Crie grupos de ingredientes. Em cada grupo, o cliente poderá
-            escolher uma opção. Grupos obrigatórios precisam ter uma
-            escolha; grupos opcionais podem ficar sem seleção.
+            Monte grupos de ingredientes e defina a regra de escolha de cada
+            um no PDV.
           </p>
 
           <input
@@ -690,12 +990,11 @@ export function ProductTypeFields({
                   <label className="text-sm font-medium">
                     Regra de seleção
                     <select
-                      value={group.required ? "REQUIRED" : "OPTIONAL"}
+                      value={group.rule}
                       onChange={(event) =>
-                        updateGroupRequired(
-                          group.id,
-                          event.target.value === "REQUIRED",
-                        )
+                        updateGroupSettings(group.id, {
+                          rule: event.target.value as ComboChoiceRule,
+                        })
                       }
                       className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3"
                     >
@@ -705,6 +1004,9 @@ export function ProductTypeFields({
                       <option value="OPTIONAL">
                         Opcional — escolher até 1
                       </option>
+                      <option value="CUSTOMER_QUANTITY">
+                        Quantidade do cliente — vários ingredientes
+                      </option>
                     </select>
                   </label>
                 </div>
@@ -712,35 +1014,68 @@ export function ProductTypeFields({
                 <div className="mt-5 space-y-3">
                   <p className="text-sm font-semibold">Opções do grupo</p>
 
-                  {group.options.map((option) => (
+                  {group.rule === "CUSTOMER_QUANTITY" ? (
+                    <div className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-[1fr_150px]">
+                      <SearchableProductMultiSelect
+                        label="Ingredientes"
+                        localOptions={stockItemChoices}
+                        selected={group.options
+                          .filter((option) => option.stockItemId)
+                          .map((option) => ({
+                            id: option.stockItemId,
+                            name: stockItemLabel(option.stockItemId),
+                          }))}
+                        onChange={(next) =>
+                          setCompositionIngredients(group.id, next)
+                        }
+                        placeholder="Busque e marque vários ingredientes..."
+                        hint="O operador escolhe entre os ingredientes marcados e informa a quantidade de cada um no PDV."
+                      />
+
+                      <label className="text-sm font-medium">
+                        Quantidade máx. *
+                        <input
+                          type="number"
+                          min="1"
+                          step="1"
+                          required
+                          value={group.total}
+                          onChange={(event) =>
+                            updateGroupSettings(group.id, {
+                              total: event.target.value,
+                            })
+                          }
+                          placeholder="Ex.: 2"
+                          className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3"
+                        />
+                      </label>
+                    </div>
+                  ) : group.options.map((option) => (
                     <div
                       key={option.id}
                       className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-[1fr_130px_auto]"
                     >
-                      <label className="text-sm font-medium">
-                        Ingrediente
-                        <select
-                          value={option.stockItemId}
-                          onChange={(event) =>
-                            updateCompositionOption(
-                              group.id,
-                              option.id,
-                              "stockItemId",
-                              event.target.value,
-                            )
-                          }
-                          required
-                          className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3"
-                        >
-                          <option value="">Selecione</option>
-
-                          {stockItems.map((item) => (
-                            <option key={item.id} value={item.id}>
-                              {item.name} ({unitLabels[item.unit]})
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                      <SearchableProductSelect
+                        name={`compositionIngredient-${group.id}-${option.id}`}
+                        label="Ingrediente"
+                        value={option.stockItemId}
+                        localOptions={stockItemChoices}
+                        initialLabel={
+                          option.stockItemId
+                            ? stockItemLabel(option.stockItemId)
+                            : ""
+                        }
+                        required
+                        placeholder="Busque o ingrediente..."
+                        onChange={(value) =>
+                          updateCompositionOption(
+                            group.id,
+                            option.id,
+                            "stockItemId",
+                            value,
+                          )
+                        }
+                      />
 
                       <label className="text-sm font-medium">
                         Quantidade
@@ -777,13 +1112,15 @@ export function ProductTypeFields({
                   ))}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => addCompositionOption(group.id)}
-                  className="mt-3 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
-                >
-                  + Adicionar opção
-                </button>
+                {group.rule !== "CUSTOMER_QUANTITY" && (
+                  <button
+                    type="button"
+                    onClick={() => addCompositionOption(group.id)}
+                    className="mt-3 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
+                  >
+                    + Adicionar opção
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -795,6 +1132,12 @@ export function ProductTypeFields({
           >
             + Adicionar grupo
           </button>
+
+          <FixedConsumptionField
+            rows={fixedConsumptions}
+            onChange={setFixedConsumptions}
+            excludeProductId={excludeProductId}
+          />
 
           {stockItems.length === 0 && (
             <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
@@ -856,13 +1199,19 @@ export function ProductTypeFields({
                 <button
                   type="button"
                   onClick={() => removeComboRow(row.id)}
-                  disabled={comboRows.length === 1}
                   className="self-end rounded-lg border border-red-200 px-3 py-3 text-sm text-red-600 disabled:opacity-40"
                 >
                   Remover
                 </button>
               </div>
             ))}
+
+            {comboRows.length === 0 && (
+              <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-500">
+                Nenhum produto fixo. Use as escolhas abaixo para montar o
+                combo.
+              </p>
+            )}
           </div>
 
           <button
@@ -872,6 +1221,192 @@ export function ProductTypeFields({
           >
             + Adicionar produto
           </button>
+
+          <div className="mt-8 border-t border-slate-100 pt-6">
+            <h3 className="mb-2 font-bold">Escolhas do cliente</h3>
+
+            <p className="mb-4 text-sm text-slate-500">
+              Use quando o cliente puder escolher entre vários produtos.
+              Com a regra “Quantidade do cliente”, marque todos os produtos
+              possíveis (ex.: todos os Red Bull) e informe a quantidade
+              máxima (ex.: 4). Na venda, o operador escolhe os sabores e a
+              quantidade de cada um até completar o total (ex.: 2
+              Tradicional + 2 Melancia).
+            </p>
+
+            <input
+              type="hidden"
+              name="comboChoiceGroups"
+              value={JSON.stringify(comboChoicePayload)}
+            />
+
+            <div className="space-y-5">
+              {comboChoiceGroups.map((group, groupIndex) => (
+                <div
+                  key={group.id}
+                  className="rounded-xl border border-slate-200 p-4"
+                >
+                  <div className="mb-4 flex items-center justify-between gap-3">
+                    <h4 className="font-semibold">
+                      Escolha {groupIndex + 1}
+                    </h4>
+
+                    <button
+                      type="button"
+                      onClick={() => removeComboChoiceGroup(group.id)}
+                      className="rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-600"
+                    >
+                      Remover escolha
+                    </button>
+                  </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="text-sm font-medium">
+                        Nome da escolha *
+                      <input
+                        value={group.name}
+                        onChange={(event) =>
+                          updateComboChoiceGroup(group.id, {
+                            name: event.target.value,
+                          })
+                        }
+                        required
+                        placeholder="Ex.: Energético"
+                        className="mt-2 w-full rounded-lg border border-slate-300 p-3"
+                      />
+                    </label>
+
+                    <label className="text-sm font-medium">
+                      Regra de seleção
+                      <select
+                        value={group.rule}
+                        onChange={(event) =>
+                          updateComboChoiceGroup(group.id, {
+                            rule: event.target.value as ComboChoiceRule,
+                          })
+                        }
+                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3"
+                      >
+                        <option value="REQUIRED">
+                          Obrigatória — escolher 1
+                        </option>
+                        <option value="OPTIONAL">
+                          Opcional — pode não escolher
+                        </option>
+                        <option value="CUSTOMER_QUANTITY">
+                          Quantidade do cliente — vários produtos
+                        </option>
+                      </select>
+                    </label>
+
+                                      </div>
+
+                  <div className="mt-5 space-y-3">
+                    <p className="text-sm font-semibold">Opções da escolha</p>
+
+                    {group.rule === "CUSTOMER_QUANTITY" ? (
+                      <div className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-[1fr_150px]">
+                        <SearchableProductMultiSelect
+                          label="Produtos"
+                          kind="combo"
+                          excludeProductId={excludeProductId}
+                          selected={group.options
+                            .filter((option) => option.componentProductId)
+                            .map((option) => ({
+                              id: option.componentProductId,
+                              name:
+                                option.componentName ||
+                                resolveComponentName(
+                                  option.componentProductId,
+                                ) ||
+                                "Produto",
+                            }))}
+                          onChange={(next) =>
+                            setComboChoiceProducts(group.id, next)
+                          }
+                          placeholder="Busque e marque vários produtos..."
+                          hint="O operador escolhe entre os produtos marcados e informa a quantidade de cada um no PDV."
+                        />
+
+                        <label className="text-sm font-medium">
+                          Quantidade máx. *
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            required
+                            value={group.total}
+                            onChange={(event) =>
+                              updateComboChoiceGroup(group.id, {
+                                total: event.target.value,
+                              })
+                            }
+                            placeholder="Ex.: 4"
+                            className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3"
+                          />
+                        </label>
+                      </div>
+                    ) : group.options.map((option) => (
+                      <div
+                        key={option.id}
+                        className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-[1fr_130px_auto]"
+                      >
+                        <SearchableProductSelect
+                          name={`comboChoiceProduct-${group.id}-${option.id}`}
+                          label="Produto"
+                          kind="combo"
+                          value={option.componentProductId}
+                          excludeProductId={excludeProductId}
+                          initialLabel={resolveComponentName(
+                            option.componentProductId,
+                          )}
+                          required
+                          placeholder="Digite para buscar produto..."
+                          onChange={(next) =>
+                            updateComboChoiceOption(
+                              group.id,
+                              option.id,
+                              "componentProductId",
+                              next,
+                            )
+                          }
+                        />
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            removeComboChoiceOption(group.id, option.id)
+                          }
+                          disabled={group.options.length === 1}
+                          className="self-end rounded-lg border border-red-200 px-3 py-3 text-sm text-red-600 disabled:opacity-40"
+                        >
+                          Remover
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {group.rule !== "CUSTOMER_QUANTITY" && (
+                    <button
+                      type="button"
+                      onClick={() => addComboChoiceOption(group.id)}
+                      className="mt-3 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
+                    >
+                      + Adicionar opção
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={addComboChoiceGroup}
+              className="mt-4 rounded-lg border border-emerald-600 px-4 py-2 text-sm font-semibold text-emerald-700"
+            >
+              + Adicionar escolha
+            </button>
+          </div>
 
           {products.length === 0 && (
             <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">

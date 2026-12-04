@@ -52,6 +52,7 @@ async function EditProductContent({
     product.composition?.groups.map((group) => ({
       name: group.name,
       required: group.minSelections > 0,
+      total: group.maxSelections,
       options: group.options.map((option) => ({
         stockItemId: option.stockItemId,
         quantity: option.quantity.toNumber(),
@@ -257,10 +258,27 @@ async function EditProductContent({
             stockItems={stockItems}
             products={products.filter((item) => item.id !== product.id)}
             initialCompositionGroups={initialCompositionGroups}
+            excludeProductId={product.id}
+            initialFixedConsumptions={product.fixedConsumptions.map((item) => ({
+              componentProductId: item.componentProductId,
+              componentName: item.componentProduct.name,
+              quantity: item.quantity.toString(),
+            }))}
             initialComboItems={product.comboItems.map((item) => ({
               componentProductId: item.componentProductId,
               quantity: item.quantity.toNumber(),
             }))}
+            initialComboChoiceGroups={product.comboChoiceGroups.map(
+              (group) => ({
+                name: group.name,
+                required: group.minSelections > 0,
+                total: group.maxSelections,
+                options: group.options.map((option) => ({
+                  componentProductId: option.componentProductId,
+                  quantity: 1,
+                })),
+              }),
+            )}
           />
 
           <section className="border-t border-slate-100 pt-6">

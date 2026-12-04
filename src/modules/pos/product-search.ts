@@ -24,6 +24,7 @@ export type PosProductListItem = {
       id: string;
       name: string;
       required: boolean;
+      maxQuantity?: number;
       options: {
         id: string;
         stockItemId: string;
@@ -111,6 +112,52 @@ const productInclude = {
       },
     },
   },
+  comboChoiceGroups: {
+    orderBy: {
+      position: "asc" as const,
+    },
+    include: {
+      options: {
+        orderBy: {
+          position: "asc" as const,
+        },
+        include: {
+          componentProduct: {
+            include: {
+              stockItem: {
+                include: {
+                  balance: true,
+                },
+              },
+              stockPackaging: {
+                include: {
+                  balance: true,
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+  fixedConsumptions: {
+    include: {
+      componentProduct: {
+        include: {
+          stockItem: {
+            include: {
+              balance: true,
+            },
+          },
+          stockPackaging: {
+            include: {
+              balance: true,
+            },
+          },
+        },
+      },
+    },
+  },
   packagingParentProducts: {
     select: {
       id: true,
@@ -157,45 +204,132 @@ function getCompositionAvailability(
 
   const groupAvailabilities = requiredGroups.map((group) => {
     if (group.options.length === 0) return 0;
+
+    if (group.maxSelections > 1) {
+      const totalUnits = group.options.reduce(
+        (sum, option) => sum + getOptionAvailability(option),
+        0,
+      );
+
+      return Math.floor(totalUnits / group.maxSelections);
+    }
+
     return Math.max(...group.options.map(getOptionAvailability));
   });
 
   return Math.min(...groupAvailabilities);
 }
 
+type ComboChoiceOptionWithRelations =
+  ProductWithRelations["comboChoiceGroups"][number]["options"][number];
+
+function getComboChoiceOptionAvailability(
+  option: ComboChoiceOptionWithRelations,
+) {
+  const required = Number(option.quantity.toString());
+
+  if (required <= 0) return 0;
+
+  const available = getDirectStock(
+    option.componentProduct.stockItem,
+    option.componentProduct.stockPackaging,
+  );
+
+  return Math.max(0, Math.floor(available / required));
+}
+
+function getComboChoiceGroupLimit(
+  group: ProductWithRelations["comboChoiceGroups"][number],
+) {
+  if (group.options.length === 0 || group.maxSelections <= 0) return 0;
+
+  const totalAvailable = group.options.reduce(
+    (sum, option) =>
+      sum +
+      getDirectStock(
+        option.componentProduct.stockItem,
+        option.componentProduct.stockPackaging,
+      ),
+    0,
+  );
+
+  return Math.floor(totalAvailable / group.maxSelections);
+}
+
+function formatComboChoiceGroups(
+  groups: ProductWithRelations["comboChoiceGroups"],
+): NonNullable<PosProductListItem["composition"]> | null {
+  if (groups.length === 0) return null;
+
+  return {
+    groups: groups.map((group) => ({
+      id: group.id,
+      name: group.name,
+      required: group.minSelections > 0,
+      maxQuantity: group.maxSelections,
+      options: group.options.map((option) => ({
+        id: option.id,
+        stockItemId: option.componentProduct.stockItemId ?? "",
+        name: option.componentProduct.name,
+        unit: option.componentProduct.stockPackaging
+          ? "UNIT"
+          : (option.componentProduct.stockItem?.unit ?? "UNIT"),
+        quantity: "1",
+        available: String(getComboChoiceOptionAvailability(option)),
+      })),
+    })),
+  };
+}
+
 function formatPosProduct(product: ProductWithRelations): PosProductListItem {
   let stock = 0;
 
   if (product.type === "FRACTIONAL") {
-    stock = getCompositionAvailability(product.composition?.groups ?? []);
+    const limits = [
+      getCompositionAvailability(product.composition?.groups ?? []),
+      ...product.fixedConsumptions.map((item) => {
+        const required = Number(item.quantity.toString());
+
+        if (required <= 0) return 0;
+
+        return Math.floor(
+          getDirectStock(
+            item.componentProduct.stockItem,
+            item.componentProduct.stockPackaging,
+          ) / required,
+        );
+      }),
+    ];
+
+    stock = Math.max(0, Math.min(...limits));
   } else if (product.type === "COMBO") {
-    if (product.comboItems.length > 0) {
-      stock = Math.max(
-        0,
-        Math.floor(
-          Math.min(
-            ...product.comboItems.map((item) => {
-              const component = item.componentProduct;
-              const required = Number(item.quantity.toString());
+    const limits = [
+      ...product.comboItems.map((item) => {
+        const component = item.componentProduct;
+        const required = Number(item.quantity.toString());
 
-              if (required <= 0) return 0;
-              if (component.type === "COMBO") return 0;
+        if (required <= 0) return 0;
+        if (component.type === "COMBO") return 0;
 
-              const available =
-                component.type === "FRACTIONAL"
-                  ? getCompositionAvailability(
-                      component.composition?.groups ?? [],
-                    )
-                  : getDirectStock(
-                      component.stockItem,
-                      component.stockPackaging,
-                    );
+        const available =
+          component.type === "FRACTIONAL"
+            ? getCompositionAvailability(
+                component.composition?.groups ?? [],
+              )
+            : getDirectStock(
+                component.stockItem,
+                component.stockPackaging,
+              );
 
-              return available / required;
-            }),
-          ),
-        ),
-      );
+        return available / required;
+      }),
+      ...product.comboChoiceGroups
+        .filter((group) => group.minSelections > 0)
+        .map(getComboChoiceGroupLimit),
+    ];
+
+    if (limits.length > 0) {
+      stock = Math.max(0, Math.floor(Math.min(...limits)));
     }
   } else {
     stock = getDirectStock(product.stockItem, product.stockPackaging);
@@ -213,12 +347,16 @@ function formatPosProduct(product: ProductWithRelations): PosProductListItem {
     canOpenFromPackaging:
       Boolean(product.stockPackaging) ||
       product.packagingParentProducts.length > 0,
-    composition: product.composition
+    composition:
+      product.type === "COMBO"
+        ? formatComboChoiceGroups(product.comboChoiceGroups)
+        : product.composition
       ? {
           groups: product.composition.groups.map((group) => ({
             id: group.id,
             name: group.name,
             required: group.minSelections > 0,
+            maxQuantity: group.maxSelections,
             options: group.options.map((option) => ({
               id: option.id,
               stockItemId: option.stockItemId,

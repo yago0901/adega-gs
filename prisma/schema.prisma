@@ -208,10 +208,14 @@ model Product {
   packagingParentProducts Product[] @relation("ProductPackagingChild")
   packagingChildQuantity  Decimal?  @db.Decimal(12, 3)
 
-  composition      ProductComposition?
-  comboItems       ComboItem[]         @relation("ComboProduct")
-  includedInCombos ComboItem[]         @relation("ComponentProduct")
-  saleItems        SaleItem[]
+  composition        ProductComposition?
+  comboItems         ComboItem[]         @relation("ComboProduct")
+  includedInCombos   ComboItem[]         @relation("ComponentProduct")
+  comboChoiceGroups  ComboChoiceGroup[]  @relation("ComboChoiceGroupProduct")
+  comboChoiceOptions ComboChoiceOption[] @relation("ComboChoiceOptionProduct")
+  fixedConsumptions  ProductFixedConsumption[] @relation("ProductFixedConsumptionProduct")
+  fixedConsumedIn    ProductFixedConsumption[] @relation("ProductFixedConsumptionComponent")
+  saleItems          SaleItem[]
 
   @@index([name])
   @@index([categoryId])
@@ -286,6 +290,22 @@ model ProductComposition {
   groups CompositionGroup[]
 }
 
+/// Insumo baixado em toda unidade da dose vendida (ex.: copo). Não aparece no PDV.
+model ProductFixedConsumption {
+  id       String  @id @default(cuid())
+  quantity Decimal @db.Decimal(12, 3)
+  position Int     @default(0)
+
+  productId String
+  product   Product @relation("ProductFixedConsumptionProduct", fields: [productId], references: [id], onDelete: Cascade)
+
+  componentProductId String
+  componentProduct   Product @relation("ProductFixedConsumptionComponent", fields: [componentProductId], references: [id], onDelete: Restrict)
+
+  @@unique([productId, componentProductId])
+  @@index([componentProductId])
+}
+
 model CompositionGroup {
   id            String @id @default(cuid())
   name          String
@@ -327,6 +347,36 @@ model ComboItem {
   componentProduct   Product @relation("ComponentProduct", fields: [componentProductId], references: [id])
 
   @@unique([comboProductId, componentProductId])
+}
+
+model ComboChoiceGroup {
+  id            String @id @default(cuid())
+  name          String
+  minSelections Int    @default(1)
+  maxSelections Int    @default(1)
+  position      Int    @default(0)
+
+  comboProductId String
+  comboProduct   Product @relation("ComboChoiceGroupProduct", fields: [comboProductId], references: [id], onDelete: Cascade)
+
+  options ComboChoiceOption[]
+
+  @@index([comboProductId])
+}
+
+model ComboChoiceOption {
+  id       String  @id @default(cuid())
+  quantity Decimal @db.Decimal(12, 3)
+  position Int     @default(0)
+
+  groupId String
+  group   ComboChoiceGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  componentProductId String
+  componentProduct   Product @relation("ComboChoiceOptionProduct", fields: [componentProductId], references: [id])
+
+  @@unique([groupId, componentProductId])
+  @@index([componentProductId])
 }
 
 model StockMovement {

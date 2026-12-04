@@ -3,6 +3,13 @@
 
 import { useState } from "react";
 
+import {
+  FixedConsumptionField,
+  buildFixedConsumptionRows,
+  type FixedConsumptionInitial,
+  type FixedConsumptionRow,
+} from "../../fixed-consumption-field";
+
 type StockItemOption = {
   id: string;
   name: string;
@@ -22,6 +29,7 @@ type CompositionOption = {
 type CompositionGroup = {
   name: string;
   required: boolean;
+  total?: number;
   options: CompositionOption[];
 };
 
@@ -30,12 +38,22 @@ type ComboItem = {
   quantity: number;
 };
 
+type ComboChoiceGroup = {
+  name: string;
+  required: boolean;
+  total: number;
+  options: { componentProductId: string; quantity: number }[];
+};
+
 type Props = {
   type: string;
   stockItems: StockItemOption[];
   products: ProductOption[];
   initialCompositionGroups: CompositionGroup[];
   initialComboItems: ComboItem[];
+  initialComboChoiceGroups?: ComboChoiceGroup[];
+  initialFixedConsumptions?: FixedConsumptionInitial[];
+  excludeProductId?: string;
 };
 
 type CompositionOptionRow = CompositionOption & {
@@ -46,6 +64,7 @@ type CompositionGroupRow = {
   key: number;
   name: string;
   required: boolean;
+  total: number;
   options: CompositionOptionRow[];
 };
 
@@ -68,6 +87,7 @@ function createInitialGroups(
         key: 0,
         name: "Base",
         required: true,
+        total: 1,
         options: [{ key: 0, stockItemId: "", quantity: 50 }],
       },
     ];
@@ -77,6 +97,7 @@ function createInitialGroups(
     key: groupIndex,
     name: group.name,
     required: group.required,
+    total: group.total ?? 1,
     options: group.options.map((option, optionIndex) => ({
       ...option,
       key: optionIndex,
@@ -90,10 +111,16 @@ export function EditProductFields({
   products,
   initialCompositionGroups,
   initialComboItems,
+  initialComboChoiceGroups = [],
+  initialFixedConsumptions = [],
+  excludeProductId,
 }: Props) {
   const [compositionGroups, setCompositionGroups] = useState(() =>
     createInitialGroups(initialCompositionGroups),
   );
+  const [fixedConsumptions, setFixedConsumptions] = useState<
+    FixedConsumptionRow[]
+  >(() => buildFixedConsumptionRows(initialFixedConsumptions));
 
   const [comboRows, setComboRows] = useState<ComboRow[]>(
     initialComboItems.map((item, index) => ({
@@ -112,6 +139,7 @@ export function EditProductFields({
           : 0,
         name: "",
         required: true,
+        total: 1,
         options: [
           {
             key: 0,
@@ -214,7 +242,8 @@ export function EditProductFields({
   const compositionPayload = compositionGroups.map((group, groupIndex) => ({
     name: group.name.trim(),
     minSelections: group.required ? 1 : 0,
-    maxSelections: 1,
+    maxSelections: group.total,
+    total: group.total,
     position: groupIndex,
     options: group.options.map((option, optionIndex) => ({
       stockItemId: option.stockItemId,
@@ -377,6 +406,12 @@ export function EditProductFields({
           + Adicionar grupo
         </button>
 
+        <FixedConsumptionField
+          rows={fixedConsumptions}
+          onChange={setFixedConsumptions}
+          excludeProductId={excludeProductId}
+        />
+
         {stockItems.length === 0 && (
           <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
             Não existem ingredientes ativos cadastrados.
@@ -395,6 +430,29 @@ export function EditProductFields({
           A venda do combo descontará as quantidades configuradas de cada
           produto componente.
         </p>
+
+        <input
+          type="hidden"
+          name="comboChoiceGroups"
+          value={JSON.stringify(
+            initialComboChoiceGroups.map((group, groupIndex) => ({
+              name: group.name,
+              minSelections: group.required ? 1 : 0,
+              maxSelections: group.total,
+              total: group.total,
+              position: groupIndex,
+              options: group.options,
+            })),
+          )}
+        />
+
+        {initialComboChoiceGroups.length > 0 && (
+          <p className="mb-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+            Este combo possui {initialComboChoiceGroups.length} escolha(s)
+            de produto. Elas são mantidas ao salvar e podem ser editadas
+            pelo modal de produtos.
+          </p>
+        )}
 
         <div className="space-y-3">
           {comboRows.map((row) => (
@@ -461,7 +519,10 @@ export function EditProductFields({
 
               <button
                 type="button"
-                disabled={comboRows.length === 1}
+                disabled={
+                  comboRows.length === 1 &&
+                  initialComboChoiceGroups.length === 0
+                }
                 onClick={() =>
                   setComboRows((rows) =>
                     rows.filter((item) => item.key !== row.key),

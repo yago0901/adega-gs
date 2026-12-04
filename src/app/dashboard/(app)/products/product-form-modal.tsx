@@ -329,7 +329,10 @@ export function ProductFormModal({
                         product.packagingChildProductName,
                       packagingChildQuantity: product.packagingChildQuantity,
                       compositionGroups: editData?.initialCompositionGroups,
+                      fixedConsumptions: editData?.initialFixedConsumptions,
                       comboItems: editData?.initialComboItems,
+                      comboChoiceGroups: editData?.initialComboChoiceGroups,
+                      comboItemNames: editData?.initialComboItemNames,
                     }
                   : undefined
               }

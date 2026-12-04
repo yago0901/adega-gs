@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { changePassword } from "@/lib/auth-client";
 import {
   DEFAULT_PRINT_SETTINGS,
@@ -163,8 +164,7 @@ export function SettingsClient() {
             <label className="mb-1.5 block text-sm font-medium text-slate-700">
               Senha atual
             </label>
-            <Input
-              type="password"
+            <PasswordInput
               value={currentPassword}
               onChange={(event) => setCurrentPassword(event.target.value)}
               autoComplete="current-password"
@@ -174,8 +174,7 @@ export function SettingsClient() {
             <label className="mb-1.5 block text-sm font-medium text-slate-700">
               Nova senha
             </label>
-            <Input
-              type="password"
+            <PasswordInput
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}
               autoComplete="new-password"
@@ -185,8 +184,7 @@ export function SettingsClient() {
             <label className="mb-1.5 block text-sm font-medium text-slate-700">
               Confirmar nova senha
             </label>
-            <Input
-              type="password"
+            <PasswordInput
               value={confirmPassword}
               onChange={(event) => setConfirmPassword(event.target.value)}
               autoComplete="new-password"

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { PasswordInput } from "@/components/ui/password-input";
 import { signIn } from "@/lib/auth-client";
 import { getPostLoginPath } from "@/app/login/actions";
 
@@ -93,14 +94,15 @@ export function LoginForm() {
                 Esqueci a senha
               </Link>
             </div>
-            <input
+            <PasswordInput
               id="password"
-              type="password"
+              unstyled
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               placeholder="Digite sua senha"
               autoComplete="current-password"
               required
+              buttonClassName="text-gray-400 hover:text-white"
               className="w-full rounded-lg border border-[#383a42] bg-[#111216] px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
             />
           </div>

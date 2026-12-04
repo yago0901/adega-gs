@@ -1,7 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useMemo, useState, useTransition } from "react";
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { ListPagination } from "@/components/data-table/list-pagination";
 import { SortableHeader } from "@/components/data-table/sortable-header";
 import { Badge } from "@/components/ui/badge";
@@ -17,13 +21,28 @@ import {
 } from "@/components/ui/table";
 import { usePaginatedListState } from "@/hooks/use-paginated-list";
 import type { PaginatedResult } from "@/lib/list-query";
-import type { ProductListItem } from "@/modules/products/list";
+import type {
+  ProductListImage,
+  ProductListItem,
+  ProductListPackaging,
+  ProductListPrice,
+  ProductListStatus,
+  ProductListStockLevel,
+  ProductListType,
+} from "@/modules/products/list";
 import { ProductApprovalsClient } from "./product-approvals-client";
+import {
+  buildCategoryOptions,
+  PRODUCT_TYPE_OPTIONS,
+  ProductFilterSelect,
+  type FilterOption,
+} from "./product-filter-select";
 import { ProductFormModal } from "./product-form-modal";
 import {
   countDraftProductsAction,
   deactivateProduct,
   listProductsAction,
+  reactivateProduct,
 } from "./actions";
 
 const currency = new Intl.NumberFormat("pt-BR", {
@@ -33,18 +52,111 @@ const currency = new Intl.NumberFormat("pt-BR", {
 
 type ProductsView = "CATALOG" | "APPROVALS";
 
+type CatalogFilters = {
+  status: ProductListStatus;
+  categoryId: string;
+  productType: ProductListType;
+  stockLevel: ProductListStockLevel;
+  packaging: ProductListPackaging;
+  image: ProductListImage;
+  price: ProductListPrice;
+};
+
+const defaultCatalogFilters: CatalogFilters = {
+  status: "ACTIVE",
+  categoryId: "ALL",
+  productType: "ALL",
+  stockLevel: "ALL",
+  packaging: "ALL",
+  image: "ALL",
+  price: "ALL",
+};
+
+const STATUS_OPTIONS: FilterOption[] = [
+  { value: "ACTIVE", label: "Ativos" },
+  { value: "INACTIVE", label: "Desativados" },
+  { value: "ALL", label: "Ativos e desativados" },
+];
+
+const STOCK_LEVEL_OPTIONS: FilterOption[] = [
+  { value: "ALL", label: "Todo o estoque" },
+  { value: "OK", label: "Estoque normal" },
+  { value: "LOW", label: "Estoque baixo" },
+  { value: "ZERO", label: "Sem estoque" },
+  { value: "NONE", label: "Sem vínculo de estoque" },
+];
+
+const PACKAGING_OPTIONS: FilterOption[] = [
+  { value: "ALL", label: "Todas as embalagens" },
+  { value: "SELF", label: "Garrafa (abre em ml)" },
+  { value: "COMMERCIAL", label: "Fardo / pacote" },
+  { value: "LOOSE", label: "Unidade / solto" },
+];
+
+const IMAGE_OPTIONS: FilterOption[] = [
+  { value: "ALL", label: "Com ou sem foto" },
+  { value: "WITH", label: "Com foto" },
+  { value: "WITHOUT", label: "Sem foto" },
+];
+
+const PRICE_OPTIONS: FilterOption[] = [
+  { value: "ALL", label: "Todos os preços" },
+  { value: "ZERO", label: "Preço zerado" },
+];
+
 type ProductsListClientProps = {
   initial: PaginatedResult<ProductListItem>;
   initialDraftCount?: number;
+  categories?: { id: string; name: string }[];
 };
 
 export function ProductsListClient({
   initial,
   initialDraftCount = 0,
+  categories = [],
 }: ProductsListClientProps) {
+  const queryClient = useQueryClient();
   const [activeView, setActiveView] = useState<ProductsView>("CATALOG");
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [catalogFilters, setCatalogFilters] = useState<CatalogFilters>(
+    defaultCatalogFilters,
+  );
+  const categoryOptions = useMemo(
+    () => buildCategoryOptions(categories),
+    [categories],
+  );
+  const [togglingProductId, setTogglingProductId] = useState<string | null>(
+    null,
+  );
+  const [toggleError, setToggleError] = useState("");
+  const [, startToggleTransition] = useTransition();
+
+  function handleToggleActive(productId: string, isActive: boolean) {
+    setToggleError("");
+    setTogglingProductId(productId);
+
+    startToggleTransition(async () => {
+      const result = isActive
+        ? await deactivateProduct(productId)
+        : await reactivateProduct(productId);
+
+      if (!result.success) {
+        setToggleError(result.error);
+        setTogglingProductId(null);
+        return;
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["products"] }),
+        queryClient.invalidateQueries({ queryKey: ["product-drafts"] }),
+        queryClient.invalidateQueries({ queryKey: ["product-drafts-count"] }),
+        queryClient.invalidateQueries({ queryKey: ["stock-items"] }),
+      ]);
+
+      setTogglingProductId(null);
+    });
+  }
 
   function openCreateModal() {
     setEditingProductId(null);
@@ -67,18 +179,59 @@ export function ProductsListClient({
     page,
     sortBy,
     sortDir,
-    filters,
     debouncedSearch,
     setPage,
     toggleSort,
     onSearchChange,
     pageSize,
     setPageSize,
+    resetPageAnd,
   } = usePaginatedListState({
     sortBy: "name",
     sortDir: "asc",
     pageSize: 20,
   });
+
+  function updateFilter<K extends keyof CatalogFilters>(
+    key: K,
+    value: string,
+  ) {
+    resetPageAnd(() =>
+      setCatalogFilters((current) => ({
+        ...current,
+        [key]: value as CatalogFilters[K],
+      })),
+    );
+  }
+
+  const hasActiveFilters = (
+    Object.keys(defaultCatalogFilters) as (keyof CatalogFilters)[]
+  ).some((key) => catalogFilters[key] !== defaultCatalogFilters[key]);
+
+  function clearFilters() {
+    resetPageAnd(() => setCatalogFilters(defaultCatalogFilters));
+  }
+
+  const filters = useMemo(
+    () => ({
+      search: debouncedSearch,
+      page,
+      pageSize,
+      sortBy,
+      sortDir,
+      status: catalogFilters.status,
+      categoryId:
+        catalogFilters.categoryId === "ALL"
+          ? undefined
+          : catalogFilters.categoryId,
+      productType: catalogFilters.productType,
+      stockLevel: catalogFilters.stockLevel,
+      packaging: catalogFilters.packaging,
+      image: catalogFilters.image,
+      price: catalogFilters.price,
+    }),
+    [debouncedSearch, page, pageSize, sortBy, sortDir, catalogFilters],
+  );
 
   const query = useQuery({
     queryKey: ["products", filters],
@@ -87,6 +240,7 @@ export function ProductsListClient({
       page === 1 &&
       pageSize === 20 &&
       !debouncedSearch &&
+      !hasActiveFilters &&
       sortBy === "name" &&
       sortDir === "asc"
         ? initial
@@ -161,15 +315,88 @@ export function ProductsListClient({
       </div>
 
       {activeView === "APPROVALS" ? (
-        <ProductApprovalsClient />
+        <ProductApprovalsClient categories={categories} />
       ) : (
         <>
-          <Input
-            value={search}
-            onChange={(event) => onSearchChange(event.target.value)}
-            placeholder="Buscar por nome, código ou categoria..."
-            className="max-w-md"
-          />
+          <div className="flex flex-wrap items-center gap-3">
+            <Input
+              value={search}
+              onChange={(event) => onSearchChange(event.target.value)}
+              placeholder="Buscar por nome, código ou categoria..."
+              className="max-w-md"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <ProductFilterSelect
+              ariaLabel="Situação do produto"
+              placeholder="Situação"
+              value={catalogFilters.status}
+              options={STATUS_OPTIONS}
+              onChange={(value) => updateFilter("status", value)}
+            />
+            <ProductFilterSelect
+              ariaLabel="Categoria"
+              placeholder="Categoria"
+              value={catalogFilters.categoryId}
+              options={categoryOptions}
+              onChange={(value) => updateFilter("categoryId", value)}
+            />
+            <ProductFilterSelect
+              ariaLabel="Tipo de produto"
+              placeholder="Tipo"
+              value={catalogFilters.productType}
+              options={PRODUCT_TYPE_OPTIONS}
+              onChange={(value) => updateFilter("productType", value)}
+            />
+            <ProductFilterSelect
+              ariaLabel="Situação do estoque"
+              placeholder="Estoque"
+              className="w-[210px]"
+              value={catalogFilters.stockLevel}
+              options={STOCK_LEVEL_OPTIONS}
+              onChange={(value) => updateFilter("stockLevel", value)}
+            />
+            <ProductFilterSelect
+              ariaLabel="Tipo de embalagem"
+              placeholder="Embalagem"
+              className="w-[210px]"
+              value={catalogFilters.packaging}
+              options={PACKAGING_OPTIONS}
+              onChange={(value) => updateFilter("packaging", value)}
+            />
+            <ProductFilterSelect
+              ariaLabel="Foto do produto"
+              placeholder="Foto"
+              value={catalogFilters.image}
+              options={IMAGE_OPTIONS}
+              onChange={(value) => updateFilter("image", value)}
+            />
+            <ProductFilterSelect
+              ariaLabel="Preço de venda"
+              placeholder="Preço"
+              value={catalogFilters.price}
+              options={PRICE_OPTIONS}
+              onChange={(value) => updateFilter("price", value)}
+            />
+
+            {hasActiveFilters ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={clearFilters}
+              >
+                Limpar filtros
+              </Button>
+            ) : null}
+          </div>
+
+          {toggleError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {toggleError}
+            </p>
+          ) : null}
 
           {query.isFetching && (
             <p className="text-xs text-muted-foreground">
@@ -182,8 +409,8 @@ export function ProductsListClient({
               <div className="p-12 text-center">
                 <h2 className="font-semibold">Nenhum produto encontrado</h2>
                 <p className="mt-2 text-sm text-muted-foreground">
-                  {search
-                    ? "Tente outro termo de busca."
+                  {search || hasActiveFilters
+                    ? "Tente outro termo de busca ou ajuste os filtros."
                     : "Comece cadastrando o primeiro produto da adega."}
                 </p>
               </div>
@@ -233,7 +460,10 @@ export function ProductsListClient({
                 </TableHeader>
                 <TableBody>
                   {items.map((product) => (
-                    <TableRow key={product.id}>
+                    <TableRow
+                      key={product.id}
+                      className={product.active ? undefined : "opacity-60"}
+                    >
                       <TableCell>
                         <div className="flex items-center gap-3">
                           {product.imageUrl ? (
@@ -249,7 +479,12 @@ export function ProductsListClient({
                             </div>
                           )}
                           <div>
-                            <p className="font-semibold">{product.name}</p>
+                            <p className="flex items-center gap-2 font-semibold">
+                              {product.name}
+                              {product.active ? null : (
+                                <Badge variant="secondary">Desativado</Badge>
+                              )}
+                            </p>
                             <p className="text-xs text-muted-foreground">
                               {product.type}
                             </p>
@@ -276,25 +511,35 @@ export function ProductsListClient({
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
+                          {product.active ? (
+                            <Button
+                              type="button"
+                              variant="link"
+                              className="h-auto p-0"
+                              onClick={() => openEditModal(product.id)}
+                            >
+                              Editar
+                            </Button>
+                          ) : null}
                           <Button
                             type="button"
                             variant="link"
-                            className="h-auto p-0"
-                            onClick={() => openEditModal(product.id)}
+                            disabled={togglingProductId === product.id}
+                            className={
+                              product.active
+                                ? "h-auto p-0 text-destructive"
+                                : "h-auto p-0 text-emerald-700"
+                            }
+                            onClick={() =>
+                              handleToggleActive(product.id, product.active)
+                            }
                           >
-                            Editar
+                            {togglingProductId === product.id
+                              ? "Aguarde..."
+                              : product.active
+                                ? "Desativar"
+                                : "Reativar"}
                           </Button>
-                          <form
-                            action={deactivateProduct.bind(null, product.id)}
-                          >
-                            <Button
-                              type="submit"
-                              variant="link"
-                              className="h-auto p-0 text-destructive"
-                            >
-                              Desativar
-                            </Button>
-                          </form>
                         </div>
                       </TableCell>
                     </TableRow>

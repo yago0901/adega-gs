@@ -2,16 +2,16 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import type { ListQueryInput } from "@/lib/list-query";
 import { requireModuleAccess } from "@/lib/permissions";
 import {
   approveDraftProduct,
   countDraftProducts,
   getFirstDraftProductId,
   listDraftProducts,
+  type DraftListInput,
   type DraftReviewSortDir,
 } from "@/modules/products/drafts";
-import { listProducts } from "@/modules/products/list";
+import { listProducts, type ProductListInput } from "@/modules/products/list";
 import {
   getEditProductPageData,
   getNewProductPageData,
@@ -23,15 +23,16 @@ import {
   createProduct as createProductRecord,
   deactivateProduct as deactivateProductRecord,
   deleteCategory as deleteCategoryRecord,
+  reactivateProduct as reactivateProductRecord,
   updateProduct as updateProductRecord,
 } from "@/modules/products/service";
 
-export async function listProductsAction(input: ListQueryInput = {}) {
+export async function listProductsAction(input: ProductListInput = {}) {
   await requireModuleAccess("PRODUCTS");
   return listProducts(input);
 }
 
-export async function listDraftProductsAction(input: ListQueryInput = {}) {
+export async function listDraftProductsAction(input: DraftListInput = {}) {
   await requireModuleAccess("PRODUCTS");
   return listDraftProducts(input);
 }
@@ -107,13 +108,51 @@ export async function updateProduct(id: string, formData: FormData) {
   redirect("/dashboard/products");
 }
 
+function revalidateProductVisibility() {
+  revalidatePath("/dashboard/products");
+  revalidatePath("/dashboard/stock");
+  revalidatePath("/dashboard/pos");
+  revalidatePath("/dashboard");
+}
+
 export async function deactivateProduct(id: string) {
   await requireModuleAccess("PRODUCTS");
 
-  await deactivateProductRecord(id);
+  try {
+    await deactivateProductRecord(id);
+  } catch (error) {
+    return {
+      success: false as const,
+      error:
+        error instanceof Error
+          ? error.message
+          : "Não foi possível desativar o produto.",
+    };
+  }
 
-  revalidatePath("/dashboard/products");
-  revalidatePath("/dashboard");
+  revalidateProductVisibility();
+
+  return { success: true as const };
+}
+
+export async function reactivateProduct(id: string) {
+  await requireModuleAccess("PRODUCTS");
+
+  try {
+    await reactivateProductRecord(id);
+  } catch (error) {
+    return {
+      success: false as const,
+      error:
+        error instanceof Error
+          ? error.message
+          : "Não foi possível reativar o produto.",
+    };
+  }
+
+  revalidateProductVisibility();
+
+  return { success: true as const };
 }
 
 function mapNewProductFormOptions(
@@ -312,14 +351,37 @@ export async function getProductEditDataAction(id: string) {
       product.composition?.groups.map((group) => ({
         name: group.name,
         required: group.minSelections > 0,
+        total: group.maxSelections,
         options: group.options.map((option) => ({
           stockItemId: option.stockItemId,
           quantity: option.quantity.toNumber(),
         })),
       })) ?? [],
+    initialFixedConsumptions: product.fixedConsumptions.map((item) => ({
+      componentProductId: item.componentProductId,
+      componentName: item.componentProduct.name,
+      quantity: item.quantity.toString(),
+    })),
     initialComboItems: product.comboItems.map((item) => ({
       componentProductId: item.componentProductId,
       quantity: item.quantity.toNumber(),
+    })),
+    initialComboItemNames: Object.fromEntries(
+      [
+        ...product.comboItems.map((item) => item.componentProduct),
+        ...product.comboChoiceGroups.flatMap((group) =>
+          group.options.map((option) => option.componentProduct),
+        ),
+      ].map((component) => [component.id, component.name]),
+    ),
+    initialComboChoiceGroups: product.comboChoiceGroups.map((group) => ({
+      name: group.name,
+      required: group.minSelections > 0,
+      total: group.maxSelections,
+      options: group.options.map((option) => ({
+        componentProductId: option.componentProductId,
+        quantity: 1,
+      })),
     })),
   };
 }

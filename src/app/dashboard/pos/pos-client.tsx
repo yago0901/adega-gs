@@ -47,6 +47,7 @@ type CompositionGroup = {
   id: string;
   name: string;
   required: boolean;
+  maxQuantity?: number;
   options: CompositionOption[];
 };
 
@@ -65,6 +66,169 @@ type Product = {
   } | null;
 };
 
+function getComboGroupUnits(
+  selections: CartItem["selections"],
+  groupId: string,
+) {
+  return selections
+    .filter((selection) => selection.groupId === groupId)
+    .reduce((sum, selection) => sum + (selection.quantity ?? 1), 0);
+}
+
+function ComboChoiceField({
+  id,
+  group,
+  selections,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  group: CompositionGroup;
+  selections: CartItem["selections"];
+  disabled: boolean;
+  onChange: (optionId: string, quantity: number) => void;
+}) {
+  const max = group.maxQuantity ?? 1;
+  const units = getComboGroupUnits(selections, group.id);
+  const remaining = max - units;
+  const chosen = selections.filter(
+    (selection) => selection.groupId === group.id,
+  );
+  const optionsToAdd = group.options.filter(
+    (option) =>
+      !chosen.some((selection) => selection.optionId === option.id),
+  );
+
+  if (max === 1) {
+    return (
+      <div>
+        <label
+          htmlFor={id}
+          className="mb-1 block text-sm font-medium text-gray-700"
+        >
+          {group.name}
+          {group.required ? " *" : " (opcional)"}
+        </label>
+
+        <select
+          id={id}
+          value={chosen[0]?.optionId ?? ""}
+          disabled={disabled}
+          onChange={(event) => {
+            chosen.forEach((selection) => onChange(selection.optionId, 0));
+
+            if (event.target.value) {
+              onChange(event.target.value, 1);
+            }
+          }}
+          className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
+        >
+          <option value="">
+            {group.required ? "Selecione uma opção..." : "Não adicionar"}
+          </option>
+
+          {group.options.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.name} — {option.available} em estoque
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-lg border border-gray-200 p-3">
+      <div className="mb-2 flex items-center justify-between text-sm font-medium text-gray-700">
+        <span>
+          {group.name}
+          {group.required ? " *" : " (opcional)"}
+        </span>
+        <span className={units === max ? "text-emerald-700" : "text-amber-700"}>
+          {units} de {max}
+        </span>
+      </div>
+
+      <div className="space-y-2">
+        {chosen.map((selection) => {
+          const option = group.options.find(
+            (item) => item.id === selection.optionId,
+          );
+
+          if (!option) return null;
+
+          const rowMax = (selection.quantity ?? 1) + remaining;
+
+          return (
+            <div key={option.id} className="flex items-center gap-2">
+              <span className="flex-1 text-sm">{option.name}</span>
+              <input
+                type="number"
+                min={1}
+                max={rowMax}
+                value={selection.quantity ?? 1}
+                disabled={disabled}
+                onChange={(event) => {
+                  const next = Math.floor(Number(event.target.value));
+
+                  if (!Number.isFinite(next)) return;
+
+                  onChange(option.id, Math.min(Math.max(next, 1), rowMax));
+                }}
+                className="w-20 rounded border border-gray-300 px-2 py-1 text-sm"
+              />
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => onChange(option.id, 0)}
+                className="text-sm text-red-600 hover:underline"
+              >
+                Remover
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      {remaining > 0 && optionsToAdd.length > 0 && (
+        <select
+          id={id}
+          value=""
+          disabled={disabled}
+          onChange={(event) => {
+            if (event.target.value) {
+              onChange(event.target.value, remaining);
+            }
+          }}
+          className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
+        >
+          <option value="">Adicionar sabor...</option>
+          {optionsToAdd.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.name} — {option.available} em estoque
+            </option>
+          ))}
+        </select>
+      )}
+
+      {remaining > 0 && (
+        <p className="mt-2 text-xs text-gray-500">
+          Faltam {remaining} unidade(s) para completar este grupo.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function hasCompositionChoices(product: Product) {
+  return (
+    product.type === "FRACTIONAL" ||
+    (product.type === "COMBO" &&
+      Boolean(product.composition) &&
+      (product.composition?.groups.length ?? 0) > 0)
+  );
+}
+
 type CartItem = {
   id: string;
   product: Product;
@@ -72,6 +236,7 @@ type CartItem = {
   selections: {
     groupId: string;
     optionId: string;
+    quantity?: number;
   }[];
 };
 
@@ -104,6 +269,7 @@ type SaleRequestItem = {
   selections: {
     groupId: string;
     optionId: string;
+    quantity?: number;
   }[];
 };
 
@@ -571,11 +737,20 @@ export default function PosClient({
     );
 
   const hasIncompleteComposition = cart.some((item) => {
-    if (item.product.type !== "FRACTIONAL") return false;
+    if (!hasCompositionChoices(item.product)) return false;
 
     if (!item.product.composition) return true;
 
     return item.product.composition.groups.some((group) => {
+      if (item.product.type === "COMBO" || (group.maxQuantity ?? 1) > 1) {
+        const units = getComboGroupUnits(item.selections, group.id);
+        const max = group.maxQuantity ?? 1;
+
+        if (group.required) return units !== max;
+
+        return units !== 0 && units !== max;
+      }
+
       if (!group.required) return false;
 
       return !item.selections.some(
@@ -599,7 +774,7 @@ export default function PosClient({
     }
 
     setCart((current) => {
-      if (product.type === "FRACTIONAL") {
+      if (hasCompositionChoices(product)) {
         return [
           ...current,
           {
@@ -653,7 +828,7 @@ export default function PosClient({
     const maxStock = Number(item.product.stock);
     const canExceedListedStock =
       item.product.canOpenFromPackaging &&
-      item.product.type !== "FRACTIONAL";
+      !hasCompositionChoices(item.product);
 
     const safeQuantity = canExceedListedStock
       ? Math.max(0, quantity)
@@ -673,6 +848,36 @@ export default function PosClient({
   function removeProduct(cartItemId: string) {
     setCart((current) =>
       current.filter((item) => item.id !== cartItemId),
+    );
+  }
+
+  function setComboChoiceQuantity(
+    cartItemId: string,
+    groupId: string,
+    optionId: string,
+    quantity: number,
+  ) {
+    setCart((current) =>
+      current.map((item) => {
+        if (item.id !== cartItemId) return item;
+
+        const selections = item.selections.filter(
+          (selection) =>
+            !(
+              selection.groupId === groupId &&
+              selection.optionId === optionId
+            ),
+        );
+
+        if (quantity > 0) {
+          selections.push({ groupId, optionId, quantity });
+        }
+
+        return {
+          ...item,
+          selections,
+        };
+      }),
     );
   }
 
@@ -2391,9 +2596,32 @@ export default function PosClient({
                       </button>
                     </div>
 
-                    {item.product.type === "FRACTIONAL" ? (
+                    {hasCompositionChoices(item.product) ? (
                       <div className="mt-3 space-y-3">
                         {item.product.composition?.groups.map((group) => {
+                          if (
+                            item.product.type === "COMBO" ||
+                            (group.maxQuantity ?? 1) > 1
+                          ) {
+                            return (
+                              <ComboChoiceField
+                                key={group.id}
+                                id={`${item.id}-${group.id}`}
+                                group={group}
+                                selections={item.selections}
+                                disabled={isSaleAwaitingConfirmation}
+                                onChange={(optionId, quantity) =>
+                                  setComboChoiceQuantity(
+                                    item.id,
+                                    group.id,
+                                    optionId,
+                                    quantity,
+                                  )
+                                }
+                              />
+                            );
+                          }
+
                           const selectedOption = item.selections.find(
                             (selection) => selection.groupId === group.id,
                           );

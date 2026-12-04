@@ -163,6 +163,39 @@ export async function getProductByIdForEdit(id: string) {
           },
         },
       },
+      fixedConsumptions: {
+        orderBy: {
+          position: "asc",
+        },
+        include: {
+          componentProduct: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+      },
+      comboChoiceGroups: {
+        orderBy: {
+          position: "asc",
+        },
+        include: {
+          options: {
+            orderBy: {
+              position: "asc",
+            },
+            include: {
+              componentProduct: {
+                select: {
+                  id: true,
+                  name: true,
+                },
+              },
+            },
+          },
+        },
+      },
     },
   });
 }

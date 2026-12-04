@@ -8,6 +8,7 @@ export type SaleRequestItem = {
   selections?: {
     groupId: string;
     optionId: string;
+    quantity?: number;
   }[];
 };
 
@@ -62,6 +63,7 @@ export type Consumption = {
 export type SelectedCompositionOption = {
   groupId: string;
   optionId: string;
+  quantity?: number;
 };
 
 export type OpenCashRegisterResult =

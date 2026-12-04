@@ -17,7 +17,9 @@ type Props = {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  kind: ProductFormLinkSearchKind;
+  kind?: ProductFormLinkSearchKind;
+  /** Lista local (ex.: ingredientes do estoque). Filtra no navegador, sem consulta ao servidor. */
+  localOptions?: { id: string; name: string }[];
   excludeProductId?: string;
   /** Nome do produto já selecionado (edição / valor inicial). */
   initialLabel?: string;
@@ -33,7 +35,8 @@ export function SearchableProductSelect({
   label,
   value,
   onChange,
-  kind,
+  kind = "combo",
+  localOptions,
   excludeProductId,
   initialLabel = "",
   placeholder = "Digite para buscar produto...",
@@ -50,7 +53,7 @@ export function SearchableProductSelect({
   const typedTerm =
     value && query.trim().toLowerCase() === selectedName.trim().toLowerCase()
       ? ""
-      : debouncedSearch.trim();
+      : (localOptions ? query : debouncedSearch).trim();
 
   const canSearch = typedTerm.length >= 1;
 
@@ -67,7 +70,7 @@ export function SearchableProductSelect({
         search: typedTerm,
         excludeProductId,
       }),
-    enabled: isOpen && canSearch,
+    enabled: !localOptions && isOpen && canSearch,
   });
 
   useEffect(() => {
@@ -109,7 +112,15 @@ export function SearchableProductSelect({
     setIsOpen(false);
   }
 
-  const results = productsQuery.data ?? [];
+  const results = localOptions
+    ? localOptions
+        .filter((option) =>
+          option.name.toLowerCase().includes(typedTerm.toLowerCase()),
+        )
+        .slice(0, 50)
+    : (productsQuery.data ?? []);
+  const isSearching =
+    !localOptions && (productsQuery.isLoading || productsQuery.isFetching);
 
   return (
     <div ref={rootRef} className="relative">
@@ -158,7 +169,7 @@ export function SearchableProductSelect({
               <p className="px-3 py-2 text-sm text-slate-500">
                 Digite ao menos 1 letra para buscar.
               </p>
-            ) : productsQuery.isLoading || productsQuery.isFetching ? (
+            ) : isSearching ? (
               <p className="px-3 py-2 text-sm text-slate-500">Buscando...</p>
             ) : results.length > 0 ? (
               results.map((option) => (

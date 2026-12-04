@@ -10,10 +10,33 @@ import {
 } from "@/lib/list-query";
 import { isLowStock } from "@/shared/stock";
 
+export type ProductListStatus = "ACTIVE" | "INACTIVE" | "ALL";
+export type ProductListType =
+  | "ALL"
+  | "STANDARD"
+  | "SUPPLY"
+  | "FRACTIONAL"
+  | "COMBO";
+export type ProductListStockLevel = "ALL" | "LOW" | "ZERO" | "OK" | "NONE";
+export type ProductListPackaging = "ALL" | "SELF" | "COMMERCIAL" | "LOOSE";
+export type ProductListImage = "ALL" | "WITH" | "WITHOUT";
+export type ProductListPrice = "ALL" | "ZERO";
+
+export type ProductListInput = ListQueryInput & {
+  status?: ProductListStatus;
+  categoryId?: string;
+  productType?: ProductListType;
+  stockLevel?: ProductListStockLevel;
+  packaging?: ProductListPackaging;
+  image?: ProductListImage;
+  price?: ProductListPrice;
+};
+
 export type ProductListItem = {
   id: string;
   name: string;
   code: string;
+  active: boolean;
   imageUrl: string | null;
   type: string;
   salePrice: number;
@@ -25,8 +48,52 @@ export type ProductListItem = {
   isLow: boolean;
 };
 
+const PRODUCT_TYPES = ["STANDARD", "SUPPLY", "FRACTIONAL", "COMBO"] as const;
+
+const listInclude = {
+  category: true,
+  stockItem: {
+    include: { balance: true },
+  },
+  stockPackaging: {
+    include: { balance: true },
+  },
+} satisfies Prisma.ProductInclude;
+
+type ProductWithStock = Prisma.ProductGetPayload<{
+  include: typeof listInclude;
+}>;
+
+function getAvailableStock(product: ProductWithStock) {
+  const stockQuantity = product.stockItem?.balance?.quantity.toNumber() ?? 0;
+  const hasSelfPackaging = Boolean(product.stockPackaging);
+  const isCommercialPackaging = Boolean(product.packagingChildProductId);
+
+  const closed = hasSelfPackaging
+    ? (product.stockPackaging?.balance?.quantity.toNumber() ?? 0)
+    : stockQuantity;
+  const open =
+    hasSelfPackaging && !isCommercialPackaging ? stockQuantity : 0;
+
+  return closed + open;
+}
+
+function matchesStockLevel(
+  product: ProductWithStock,
+  stockLevel: "LOW" | "ZERO" | "OK",
+) {
+  const stockQuantity = product.stockItem?.balance?.quantity.toNumber() ?? 0;
+  const minStock = product.stockItem?.minStock.toNumber() ?? 0;
+  const available = getAvailableStock(product);
+  const low = isLowStock(stockQuantity, minStock);
+
+  if (stockLevel === "LOW") return low;
+  if (stockLevel === "ZERO") return available <= 0;
+  return !low && available > 0;
+}
+
 export async function listProducts(
-  input: ListQueryInput = {},
+  input: ProductListInput = {},
 ): Promise<PaginatedResult<ProductListItem>> {
   const query = normalizeListQuery({
     ...input,
@@ -34,18 +101,75 @@ export async function listProducts(
     sortDir: input.sortDir ?? "asc",
   });
 
-  const where: Prisma.ProductWhereInput = {
-    active: true,
-    isDraft: false,
-  };
+  const and: Prisma.ProductWhereInput[] = [{ isDraft: false }];
+
+  if (input.status === "INACTIVE") {
+    and.push({ active: false });
+  } else if (input.status !== "ALL") {
+    and.push({ active: true });
+  }
 
   if (query.search) {
-    where.OR = [
-      { name: { contains: query.search, mode: "insensitive" } },
-      { code: { contains: query.search, mode: "insensitive" } },
-      { category: { name: { contains: query.search, mode: "insensitive" } } },
-    ];
+    and.push({
+      OR: [
+        { name: { contains: query.search, mode: "insensitive" } },
+        { code: { contains: query.search, mode: "insensitive" } },
+        {
+          category: {
+            name: { contains: query.search, mode: "insensitive" },
+          },
+        },
+      ],
+    });
   }
+
+  if (input.categoryId) {
+    and.push({ categoryId: input.categoryId });
+  }
+
+  if (
+    input.productType &&
+    (PRODUCT_TYPES as readonly string[]).includes(input.productType)
+  ) {
+    and.push({ type: input.productType as (typeof PRODUCT_TYPES)[number] });
+  }
+
+  if (input.packaging === "SELF") {
+    and.push({ stockPackagingId: { not: null } });
+  } else if (input.packaging === "COMMERCIAL") {
+    and.push({ packagingChildProductId: { not: null } });
+  } else if (input.packaging === "LOOSE") {
+    and.push({
+      stockItemId: { not: null },
+      stockPackagingId: null,
+      packagingChildProductId: null,
+    });
+  }
+
+  if (input.image === "WITH") {
+    and.push({ imageUrl: { not: null } }, { NOT: { imageUrl: "" } });
+  } else if (input.image === "WITHOUT") {
+    and.push({ OR: [{ imageUrl: null }, { imageUrl: "" }] });
+  }
+
+  if (input.price === "ZERO") {
+    and.push({ salePrice: 0 });
+  }
+
+  const stockLevel =
+    input.stockLevel === "LOW" ||
+    input.stockLevel === "ZERO" ||
+    input.stockLevel === "OK"
+      ? input.stockLevel
+      : null;
+
+  if (input.stockLevel === "NONE") {
+    and.push({ stockItemId: null });
+  } else if (stockLevel) {
+    and.push({ stockItemId: { not: null } });
+  }
+
+  const where: Prisma.ProductWhereInput = { AND: and };
 
   const orderBy: Prisma.ProductOrderByWithRelationInput =
     query.sortBy === "code"
@@ -56,24 +180,39 @@ export async function listProducts(
           ? { category: { name: query.sortDir } }
           : { name: query.sortDir };
 
-  const [total, products] = await Promise.all([
-    prisma.product.count({ where }),
-    prisma.product.findMany({
+  let total: number;
+  let pageProducts: ProductWithStock[];
+
+  if (stockLevel) {
+    const all = await prisma.product.findMany({
       where,
-      include: {
-        category: true,
-        stockItem: {
-          include: { balance: true },
-        },
-      },
+      include: listInclude,
       orderBy,
-      skip: query.skip,
-      take: query.take,
-    }),
-  ]);
+    });
+    const filtered = all.filter((product) =>
+      matchesStockLevel(product, stockLevel),
+    );
+
+    total = filtered.length;
+    pageProducts = filtered.slice(query.skip, query.skip + query.take);
+  } else {
+    const [count, found] = await Promise.all([
+      prisma.product.count({ where }),
+      prisma.product.findMany({
+        where,
+        include: listInclude,
+        orderBy,
+        skip: query.skip,
+        take: query.take,
+      }),
+    ]);
+
+    total = count;
+    pageProducts = found;
+  }
 
   return buildPaginatedResult(
-    products.map((product) => {
+    pageProducts.map((product) => {
       const stockQuantity =
         product.stockItem?.balance?.quantity.toNumber() ?? 0;
       const minStock = product.stockItem?.minStock.toNumber() ?? 0;
@@ -83,6 +222,7 @@ export async function listProducts(
         id: product.id,
         name: product.name,
         code: product.code,
+        active: product.active,
         imageUrl: product.imageUrl,
         type: product.type,
         salePrice: Number(product.salePrice),

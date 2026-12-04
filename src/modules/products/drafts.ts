@@ -26,8 +26,20 @@ export async function countDraftProducts(): Promise<number> {
   });
 }
 
+export type DraftListInput = ListQueryInput & {
+  categoryId?: string;
+  productType?: "ALL" | "STANDARD" | "SUPPLY" | "FRACTIONAL" | "COMBO";
+};
+
+const DRAFT_PRODUCT_TYPES = [
+  "STANDARD",
+  "SUPPLY",
+  "FRACTIONAL",
+  "COMBO",
+] as const;
+
 export async function listDraftProducts(
-  input: ListQueryInput = {},
+  input: DraftListInput = {},
 ): Promise<PaginatedResult<DraftProductListItem>> {
   const query = normalizeListQuery({
     ...input,
@@ -36,9 +48,17 @@ export async function listDraftProducts(
     pageSize: input.pageSize ?? 50,
   });
 
+  const productType = (DRAFT_PRODUCT_TYPES as readonly string[]).includes(
+    input.productType ?? "",
+  )
+    ? (input.productType as (typeof DRAFT_PRODUCT_TYPES)[number])
+    : undefined;
+
   const where = {
     active: true,
     isDraft: true,
+    ...(input.categoryId ? { categoryId: input.categoryId } : {}),
+    ...(productType ? { type: productType } : {}),
     ...(query.search
       ? {
           OR: [

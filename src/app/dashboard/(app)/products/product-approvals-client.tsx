@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ListPagination } from "@/components/data-table/list-pagination";
 import { SortableHeader } from "@/components/data-table/sortable-header";
@@ -15,6 +15,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { usePaginatedListState } from "@/hooks/use-paginated-list";
+import {
+  buildCategoryOptions,
+  PRODUCT_TYPE_OPTIONS,
+  ProductFilterSelect,
+} from "./product-filter-select";
 import { ProductFormModal } from "./product-form-modal";
 import { ProductNomenclatureGuide } from "./product-nomenclature-guide";
 import {
@@ -37,30 +42,62 @@ const typeLabels: Record<string, string> = {
   COMBO: "Combo",
 };
 
-export function ProductApprovalsClient() {
+type ProductApprovalsClientProps = {
+  categories?: { id: string; name: string }[];
+};
+
+export function ProductApprovalsClient({
+  categories = [],
+}: ProductApprovalsClientProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [reviewingProductId, setReviewingProductId] = useState<string | null>(
     null,
   );
   const [reviewSortDir, setReviewSortDir] = useState<ReviewSortDir>("asc");
+  const [categoryId, setCategoryId] = useState("ALL");
+  const [productType, setProductType] = useState("ALL");
+  const categoryOptions = useMemo(
+    () => buildCategoryOptions(categories),
+    [categories],
+  );
 
   const {
     search,
     page,
     sortBy,
     sortDir,
-    filters,
     debouncedSearch,
     setPage,
     toggleSort,
     onSearchChange,
     pageSize,
     setPageSize,
+    resetPageAnd,
   } = usePaginatedListState({
     sortBy: "name",
     sortDir: "asc",
     pageSize: 20,
   });
+
+  const hasActiveFilters = categoryId !== "ALL" || productType !== "ALL";
+
+  const filters = useMemo(
+    () => ({
+      search: debouncedSearch,
+      page,
+      pageSize,
+      sortBy,
+      sortDir,
+      categoryId: categoryId === "ALL" ? undefined : categoryId,
+      productType: productType as
+        | "ALL"
+        | "STANDARD"
+        | "SUPPLY"
+        | "FRACTIONAL"
+        | "COMBO",
+    }),
+    [debouncedSearch, page, pageSize, sortBy, sortDir, categoryId, productType],
+  );
 
   const countQuery = useQuery({
     queryKey: ["product-drafts-count"],
@@ -140,12 +177,47 @@ export function ProductApprovalsClient() {
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_280px]">
         <div className="space-y-4">
-          <Input
-            value={search}
-            onChange={(event) => onSearchChange(event.target.value)}
-            placeholder="Buscar rascunho por nome, código ou categoria..."
-            className="max-w-md"
-          />
+          <div className="flex flex-wrap items-center gap-3">
+            <Input
+              value={search}
+              onChange={(event) => onSearchChange(event.target.value)}
+              placeholder="Buscar rascunho por nome, código ou categoria..."
+              className="max-w-md"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <ProductFilterSelect
+              ariaLabel="Categoria"
+              placeholder="Categoria"
+              value={categoryId}
+              options={categoryOptions}
+              onChange={(value) => resetPageAnd(() => setCategoryId(value))}
+            />
+            <ProductFilterSelect
+              ariaLabel="Tipo de produto"
+              placeholder="Tipo"
+              value={productType}
+              options={PRODUCT_TYPE_OPTIONS}
+              onChange={(value) => resetPageAnd(() => setProductType(value))}
+            />
+
+            {hasActiveFilters ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  resetPageAnd(() => {
+                    setCategoryId("ALL");
+                    setProductType("ALL");
+                  })
+                }
+              >
+                Limpar filtros
+              </Button>
+            ) : null}
+          </div>
 
           {draftsQuery.isFetching ? (
             <p className="text-xs text-muted-foreground">Atualizando lista...</p>
@@ -156,8 +228,8 @@ export function ProductApprovalsClient() {
               <div className="p-12 text-center">
                 <h3 className="font-semibold">Sem produtos para aprovação</h3>
                 <p className="mt-2 text-sm text-muted-foreground">
-                  {debouncedSearch
-                    ? "Tente outro termo de busca."
+                  {debouncedSearch || hasActiveFilters
+                    ? "Tente outro termo de busca ou ajuste os filtros."
                     : "Quando os produtos forem importados como rascunho, eles aparecerão aqui."}
                 </p>
               </div>

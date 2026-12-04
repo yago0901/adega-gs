@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { requireModuleAccess } from "@/lib/permissions";
 import { countDraftProducts } from "@/modules/products/drafts";
 import { listProducts } from "@/modules/products/list";
+import { listCategoriesByName } from "@/modules/products/queries";
 import { ProductsListClient } from "./products-list-client";
 
 export const metadata = {
@@ -28,15 +29,20 @@ async function ProductsContent() {
   await connection();
   await requireModuleAccess("PRODUCTS");
 
-  const [initial, initialDraftCount] = await Promise.all([
+  const [initial, initialDraftCount, categories] = await Promise.all([
     listProducts({ page: 1, pageSize: 20 }),
     countDraftProducts(),
+    listCategoriesByName(),
   ]);
 
   return (
     <ProductsListClient
       initial={initial}
       initialDraftCount={initialDraftCount}
+      categories={categories.map((category) => ({
+        id: category.id,
+        name: category.name,
+      }))}
     />
   );
 }

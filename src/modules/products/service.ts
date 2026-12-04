@@ -92,7 +92,7 @@ function parseRepeatedNumber(value: string, field: string) {
 type CompositionGroupInput = {
   name: string;
   minSelections: number;
-  maxSelections: 1;
+  maxSelections: number;
   position: number;
   options: {
     stockItemId: string;
@@ -150,6 +150,17 @@ function parseCompositionGroups(
       throw new Error("Configuração de grupo inválida.");
     }
 
+    const total =
+      value.total === undefined || value.total === null
+        ? 1
+        : Number(value.total);
+
+    if (!Number.isSafeInteger(total) || total <= 0) {
+      throw new Error(
+        `Informe a quantidade máxima do grupo "${name}".`,
+      );
+    }
+
     const options = rawOptions.map((rawOption, optionIndex) => {
       if (!isRecord(rawOption)) {
         throw new Error(`Opção inválida no grupo "${name}".`);
@@ -192,11 +203,217 @@ function parseCompositionGroups(
     return {
       name: name.trim(),
       minSelections,
-      maxSelections: 1 as const,
+      maxSelections: total,
       position: groupIndex,
       options,
     };
   });
+}
+
+type ComboChoiceGroupInput = {
+  name: string;
+  minSelections: number;
+  maxSelections: number;
+  position: number;
+  options: {
+    componentProductId: string;
+    quantity: number;
+    position: number;
+  }[];
+};
+
+function parseComboChoiceGroups(
+  formData: FormData,
+): ComboChoiceGroupInput[] {
+  const raw = getText(formData, "comboChoiceGroups");
+
+  if (!raw) {
+    return [];
+  }
+
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("As escolhas do combo contêm dados inválidos.");
+  }
+
+  if (!Array.isArray(parsed)) {
+    throw new Error("As escolhas do combo contêm dados inválidos.");
+  }
+
+  return parsed.map((value, groupIndex) => {
+    if (!isRecord(value)) {
+      throw new Error(`Escolha ${groupIndex + 1} do combo inválida.`);
+    }
+
+    const name = value.name;
+    const minSelections = Number(value.minSelections);
+    const rawOptions = value.options;
+
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      !Array.isArray(rawOptions) ||
+      rawOptions.length === 0
+    ) {
+      throw new Error(
+        `Configure corretamente a escolha ${groupIndex + 1} do combo.`,
+      );
+    }
+
+    if (![0, 1].includes(minSelections)) {
+      throw new Error("Configuração de escolha do combo inválida.");
+    }
+
+    const total = Number(value.total);
+
+    if (!Number.isSafeInteger(total) || total <= 0) {
+      throw new Error(
+        `Informe a quantidade total de unidades da escolha "${name}".`,
+      );
+    }
+
+    const options = rawOptions.map((rawOption, optionIndex) => {
+      if (!isRecord(rawOption)) {
+        throw new Error(`Opção inválida na escolha "${name}".`);
+      }
+
+      const componentProductId = rawOption.componentProductId;
+
+      if (
+        typeof componentProductId !== "string" ||
+        !componentProductId.trim()
+      ) {
+        throw new Error(`Selecione um produto na escolha "${name}".`);
+      }
+
+      return {
+        componentProductId,
+        quantity: 1,
+        position: optionIndex,
+      };
+    });
+
+    if (
+      new Set(options.map((option) => option.componentProductId)).size !==
+      options.length
+    ) {
+      throw new Error(
+        `O mesmo produto não pode aparecer duas vezes na escolha "${name}".`,
+      );
+    }
+
+    return {
+      name: name.trim(),
+      minSelections,
+      maxSelections: total,
+      position: groupIndex,
+      options,
+    };
+  });
+}
+
+async function assertComboComponents(
+  tx: Prisma.TransactionClient,
+  productIds: string[],
+  selfId?: string,
+) {
+  const uniqueIds = [...new Set(productIds)];
+
+  if (uniqueIds.length === 0) {
+    return;
+  }
+
+  if (selfId && uniqueIds.includes(selfId)) {
+    throw new Error("Um combo não pode conter a si próprio.");
+  }
+
+  const components = await tx.product.findMany({
+    where: {
+      id: { in: uniqueIds },
+      active: true,
+      type: { in: ["STANDARD", "SUPPLY"] },
+      stockItem: {
+        is: {
+          active: true,
+        },
+      },
+    },
+    select: { id: true },
+  });
+
+  if (components.length !== uniqueIds.length) {
+    throw new Error(
+      "Um ou mais componentes não são produtos comuns ativos com estoque vinculado.",
+    );
+  }
+}
+
+type FixedConsumptionInput = {
+  componentProductId: string;
+  quantity: number;
+  position: number;
+};
+
+function parseFixedConsumptions(formData: FormData): FixedConsumptionInput[] {
+  const raw = getText(formData, "fixedConsumptions");
+
+  if (!raw) {
+    return [];
+  }
+
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("O consumo fixo contém dados inválidos.");
+  }
+
+  if (!Array.isArray(parsed)) {
+    throw new Error("O consumo fixo contém dados inválidos.");
+  }
+
+  const items = parsed.map((value, index) => {
+    if (!isRecord(value)) {
+      throw new Error(`Consumo fixo ${index + 1} inválido.`);
+    }
+
+    const componentProductId = value.componentProductId;
+    const quantity = Number(value.quantity);
+
+    if (typeof componentProductId !== "string" || !componentProductId.trim()) {
+      throw new Error(`Selecione o insumo do consumo fixo ${index + 1}.`);
+    }
+
+    if (
+      !Number.isFinite(quantity) ||
+      quantity <= 0 ||
+      Number(quantity.toFixed(3)) !== quantity
+    ) {
+      throw new Error(
+        "Informe uma quantidade maior que zero, com até 3 casas decimais, no consumo fixo.",
+      );
+    }
+
+    return {
+      componentProductId: componentProductId.trim(),
+      quantity,
+      position: index,
+    };
+  });
+
+  if (
+    new Set(items.map((item) => item.componentProductId)).size !== items.length
+  ) {
+    throw new Error(
+      "O mesmo insumo não pode aparecer duas vezes no consumo fixo.",
+    );
+  }
+
+  return items;
 }
 
 const validTypes = [
@@ -345,6 +562,8 @@ export async function createProduct(formData: FormData, userId: string) {
       ? parseCompositionGroups(formData)
       : [];
 
+    const fixedConsumptions = isRecipe ? parseFixedConsumptions(formData) : [];
+
     const comboIds = getRepeatedTexts(
       formData,
       "comboProductId",
@@ -355,12 +574,19 @@ export async function createProduct(formData: FormData, userId: string) {
       "comboQuantity",
     );
 
+    const comboChoiceGroups = isCombo
+      ? parseComboChoiceGroups(formData)
+      : [];
+
     if (isCombo) {
-      if (
-        comboIds.length === 0 ||
-        comboIds.length !== comboQuantities.length
-      ) {
+      if (comboIds.length !== comboQuantities.length) {
         throw new Error("Adicione pelo menos um produto ao combo.");
+      }
+
+      if (comboIds.length === 0 && comboChoiceGroups.length === 0) {
+        throw new Error(
+          "Adicione pelo menos um produto fixo ou uma escolha ao combo.",
+        );
       }
 
       if (new Set(comboIds).size !== comboIds.length) {
@@ -392,6 +618,11 @@ export async function createProduct(formData: FormData, userId: string) {
       const productCode = code || await generateProductCode(tx);
 
       if (isRecipe) {
+        await assertComboComponents(
+          tx,
+          fixedConsumptions.map((item) => item.componentProductId),
+        );
+
         const stockItemIds = [
           ...new Set(
             compositionGroups.flatMap((group) =>
@@ -424,6 +655,9 @@ export async function createProduct(formData: FormData, userId: string) {
             type: "FRACTIONAL",
             salePrice,
             categoryId,
+            fixedConsumptions: {
+              create: fixedConsumptions,
+            },
             composition: {
               create: {
                 groups: {
@@ -444,29 +678,12 @@ export async function createProduct(formData: FormData, userId: string) {
       }
 
       if (isCombo) {
-        const components = await tx.product.findMany({
-          where: {
-            id: {
-              in: comboItems.map(
-                (item) => item.componentProductId,
-              ),
-            },
-            active: true,
-            type: { in: ["STANDARD", "SUPPLY"] },
-            stockItem: {
-              is: {
-                active: true,
-              },
-            },
-          },
-          select: { id: true },
-        });
-
-        if (components.length !== comboItems.length) {
-          throw new Error(
-            "Um ou mais componentes não são produtos comuns ativos com estoque vinculado.",
-          );
-        }
+        await assertComboComponents(tx, [
+          ...comboItems.map((item) => item.componentProductId),
+          ...comboChoiceGroups.flatMap((group) =>
+            group.options.map((option) => option.componentProductId),
+          ),
+        ]);
 
         await tx.product.create({
           data: {
@@ -480,6 +697,17 @@ export async function createProduct(formData: FormData, userId: string) {
             categoryId,
             comboItems: {
               create: comboItems,
+            },
+            comboChoiceGroups: {
+              create: comboChoiceGroups.map((group) => ({
+                name: group.name,
+                minSelections: group.minSelections,
+                maxSelections: group.maxSelections,
+                position: group.position,
+                options: {
+                  create: group.options,
+                },
+              })),
             },
           },
         });
@@ -969,6 +1197,10 @@ export async function updateProduct(
 
     // Limpa estrutura antiga quando o tipo muda.
     if (previousType === "FRACTIONAL" && type !== "FRACTIONAL") {
+      await tx.productFixedConsumption.deleteMany({
+        where: { productId: id },
+      });
+
       if (currentProduct.composition) {
         await tx.compositionGroup.deleteMany({
           where: { compositionId: currentProduct.composition.id },
@@ -981,6 +1213,9 @@ export async function updateProduct(
 
     if (previousType === "COMBO" && type !== "COMBO") {
       await tx.comboItem.deleteMany({
+        where: { comboProductId: id },
+      });
+      await tx.comboChoiceGroup.deleteMany({
         where: { comboProductId: id },
       });
     }
@@ -1161,6 +1396,38 @@ export async function updateProduct(
     if (type === "FRACTIONAL") {
       const compositionGroups = parseCompositionGroups(formData);
 
+      const fixedConsumptions = parseFixedConsumptions(formData);
+
+      const currentFixedConsumptions = await tx.productFixedConsumption.findMany({
+        where: { productId: id },
+        select: { componentProductId: true },
+      });
+
+      const currentFixedIds = new Set(
+        currentFixedConsumptions.map((item) => item.componentProductId),
+      );
+
+      await assertComboComponents(
+        tx,
+        fixedConsumptions
+          .map((item) => item.componentProductId)
+          .filter((componentId) => !currentFixedIds.has(componentId)),
+        id,
+      );
+
+      await tx.productFixedConsumption.deleteMany({
+        where: { productId: id },
+      });
+
+      if (fixedConsumptions.length > 0) {
+        await tx.productFixedConsumption.createMany({
+          data: fixedConsumptions.map((item) => ({
+            productId: id,
+            ...item,
+          })),
+        });
+      }
+
       const stockItemIds = [
         ...new Set(
           compositionGroups.flatMap((group) =>
@@ -1238,21 +1505,22 @@ export async function updateProduct(
         "comboQuantity",
       );
 
-      if (
-        comboIds.length === 0 ||
-        comboIds.length !== comboQuantities.length
-      ) {
+      const comboChoiceGroups = parseComboChoiceGroups(formData);
+
+      if (comboIds.length !== comboQuantities.length) {
         throw new Error("Adicione pelo menos um produto ao combo.");
+      }
+
+      if (comboIds.length === 0 && comboChoiceGroups.length === 0) {
+        throw new Error(
+          "Adicione pelo menos um produto fixo ou uma escolha ao combo.",
+        );
       }
 
       if (new Set(comboIds).size !== comboIds.length) {
         throw new Error(
           "O mesmo produto não pode aparecer duas vezes no combo.",
         );
-      }
-
-      if (comboIds.includes(id)) {
-        throw new Error("Um combo não pode conter a si próprio.");
       }
 
       const comboItems = comboIds.map((componentProductId, index) => ({
@@ -1263,37 +1531,49 @@ export async function updateProduct(
         ),
       }));
 
-      const components = await tx.product.findMany({
-        where: {
-          id: { in: comboItems.map((item) => item.componentProductId) },
-          active: true,
-          type: { in: ["STANDARD", "SUPPLY"] },
-          stockItem: {
-            is: {
-              active: true,
-            },
-          },
-        },
-        select: { id: true },
-      });
-
-      if (components.length !== comboItems.length) {
-        throw new Error(
-          "Um ou mais componentes não são produtos comuns ativos com estoque vinculado.",
-        );
-      }
+      await assertComboComponents(
+        tx,
+        [
+          ...comboItems.map((item) => item.componentProductId),
+          ...comboChoiceGroups.flatMap((group) =>
+            group.options.map((option) => option.componentProductId),
+          ),
+        ],
+        id,
+      );
 
       await tx.comboItem.deleteMany({
         where: { comboProductId: id },
       });
 
-      await tx.comboItem.createMany({
-        data: comboItems.map((item) => ({
-          comboProductId: id,
-          componentProductId: item.componentProductId,
-          quantity: item.quantity,
-        })),
+      if (comboItems.length > 0) {
+        await tx.comboItem.createMany({
+          data: comboItems.map((item) => ({
+            comboProductId: id,
+            componentProductId: item.componentProductId,
+            quantity: item.quantity,
+          })),
+        });
+      }
+
+      await tx.comboChoiceGroup.deleteMany({
+        where: { comboProductId: id },
       });
+
+      for (const group of comboChoiceGroups) {
+        await tx.comboChoiceGroup.create({
+          data: {
+            comboProductId: id,
+            name: group.name,
+            minSelections: group.minSelections,
+            maxSelections: group.maxSelections,
+            position: group.position,
+            options: {
+              create: group.options,
+            },
+          },
+        });
+      }
     }
 
     let stockItemId = currentProduct.stockItemId;
@@ -1609,8 +1889,23 @@ export async function updateProduct(
 }
 
 export async function deactivateProduct(id: string) {
-  await prisma.product.update({
-    where: { id },
+  const result = await prisma.product.updateMany({
+    where: { id, active: true },
     data: { active: false },
   });
+
+  if (result.count === 0) {
+    throw new Error("Produto não encontrado ou já está desativado.");
+  }
+}
+
+export async function reactivateProduct(id: string) {
+  const result = await prisma.product.updateMany({
+    where: { id, active: false },
+    data: { active: true },
+  });
+
+  if (result.count === 0) {
+    throw new Error("Produto não encontrado ou já está ativo.");
+  }
 }
