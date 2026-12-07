@@ -7,6 +7,7 @@ export type SaleRequestItem = {
   quantity: number;
   selections?: {
     groupId: string;
+    alternativeId?: string;
     optionId: string;
     quantity?: number;
   }[];
@@ -62,6 +63,7 @@ export type Consumption = {
 
 export type SelectedCompositionOption = {
   groupId: string;
+  alternativeId?: string;
   optionId: string;
   quantity?: number;
 };

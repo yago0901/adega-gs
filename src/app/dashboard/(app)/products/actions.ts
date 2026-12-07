@@ -26,6 +26,111 @@ import {
   reactivateProduct as reactivateProductRecord,
   updateProduct as updateProductRecord,
 } from "@/modules/products/service";
+import {
+  createProductSurchargeGroup as createProductSurchargeGroupRecord,
+  deleteProductSurchargeGroup as deleteProductSurchargeGroupRecord,
+  listProductSurchargeGroups,
+  setProductSurchargeGroupActive as setProductSurchargeGroupActiveRecord,
+  updateProductSurchargeGroup as updateProductSurchargeGroupRecord,
+} from "@/modules/products/surcharges";
+
+function revalidateSurchargeData() {
+  revalidatePath("/dashboard/products");
+  revalidatePath("/dashboard/products/additions");
+  revalidatePath("/dashboard/pos");
+}
+
+function getErrorMessage(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback;
+}
+
+export async function listProductSurchargeGroupsAction() {
+  await requireModuleAccess("PRODUCTS");
+  const groups = await listProductSurchargeGroups();
+
+  return groups.map((group) => ({
+    id: group.id,
+    name: group.name,
+    active: group.active,
+    options: group.options.map((option) => ({
+      id: option.id,
+      productId: option.productId,
+      productName: option.product.name,
+      active:
+        option.product.active && Boolean(option.product.stockItem?.active),
+      priceSurcharge: option.priceSurcharge.toString(),
+    })),
+    usedByCount:
+      group._count.comboChoiceAlternatives +
+      group._count.compositionAlternatives,
+  }));
+}
+
+export async function createProductSurchargeGroupAction(formData: FormData) {
+  await requireModuleAccess("PRODUCTS");
+
+  try {
+    await createProductSurchargeGroupRecord(formData);
+    revalidateSurchargeData();
+    return { success: true as const };
+  } catch (error) {
+    return {
+      success: false as const,
+      error: getErrorMessage(error, "Não foi possível criar o grupo."),
+    };
+  }
+}
+
+export async function updateProductSurchargeGroupAction(
+  id: string,
+  formData: FormData,
+) {
+  await requireModuleAccess("PRODUCTS");
+
+  try {
+    await updateProductSurchargeGroupRecord(id, formData);
+    revalidateSurchargeData();
+    return { success: true as const };
+  } catch (error) {
+    return {
+      success: false as const,
+      error: getErrorMessage(error, "Não foi possível salvar o grupo."),
+    };
+  }
+}
+
+export async function setProductSurchargeGroupActiveAction(
+  id: string,
+  active: boolean,
+) {
+  await requireModuleAccess("PRODUCTS");
+
+  try {
+    await setProductSurchargeGroupActiveRecord(id, active);
+    revalidateSurchargeData();
+    return { success: true as const };
+  } catch (error) {
+    return {
+      success: false as const,
+      error: getErrorMessage(error, "Não foi possível atualizar o grupo."),
+    };
+  }
+}
+
+export async function deleteProductSurchargeGroupAction(id: string) {
+  await requireModuleAccess("PRODUCTS");
+
+  try {
+    await deleteProductSurchargeGroupRecord(id);
+    revalidateSurchargeData();
+    return { success: true as const };
+  } catch (error) {
+    return {
+      success: false as const,
+      error: getErrorMessage(error, "Não foi possível excluir o grupo."),
+    };
+  }
+}
 
 export async function listProductsAction(input: ProductListInput = {}) {
   await requireModuleAccess("PRODUCTS");
@@ -193,7 +298,7 @@ function mapNewProductFormOptions(
 export async function getProductFormDataAction() {
   await requireModuleAccess("PRODUCTS");
 
-  const { categories, stockItems, products, categoryProducts } =
+  const { categories, stockItems, products, categoryProducts, surchargeGroups } =
     await getNewProductPageData();
 
   return {
@@ -202,6 +307,7 @@ export async function getProductFormDataAction() {
       name: category.name,
     })),
     stockItems,
+    surchargeGroups,
     categoryProducts,
     ...mapNewProductFormOptions(products),
   };
@@ -221,7 +327,7 @@ export async function searchProductsForFormLinkAction(input: {
 export async function getProductEditDataAction(id: string) {
   await requireModuleAccess("PRODUCTS");
 
-  const { product, categories, stockItems, products } =
+  const { product, categories, stockItems, products, surchargeGroups } =
     await getEditProductPageData(id);
 
   if (!product || !product.active) {
@@ -337,6 +443,7 @@ export async function getProductEditDataAction(id: string) {
       name: category.name,
     })),
     stockItems,
+    surchargeGroups,
     comboProducts: productsForForm.map((item) => ({
       id: item.id,
       name: item.name,
@@ -350,11 +457,23 @@ export async function getProductEditDataAction(id: string) {
     initialCompositionGroups:
       product.composition?.groups.map((group) => ({
         name: group.name,
+        kind: group.kind,
+        pricingKey: group.pricingKey,
         required: group.minSelections > 0,
         total: group.maxSelections,
-        options: group.options.map((option) => ({
-          stockItemId: option.stockItemId,
-          quantity: option.quantity.toNumber(),
+        alternatives: group.alternatives.map((alternative) => ({
+          surchargeGroupId: alternative.surchargeGroupId,
+          priceAdjustment: alternative.priceAdjustment.toString(),
+          options: alternative.options.map((option) => ({
+            surchargeOptionId: option.surchargeOptionId,
+            productId: option.surchargeOption.productId,
+            name: option.surchargeOption.product.name,
+            unit: option.surchargeOption.product.stockItem?.unit ?? "UNIT",
+            isBottle:
+              option.surchargeOption.product.stockItem?.unit === "ML" &&
+              option.surchargeOption.product.stockPackagingId !== null,
+            quantity: option.quantity.toString(),
+          })),
         })),
       })) ?? [],
     initialFixedConsumptions: product.fixedConsumptions.map((item) => ({
@@ -370,17 +489,26 @@ export async function getProductEditDataAction(id: string) {
       [
         ...product.comboItems.map((item) => item.componentProduct),
         ...product.comboChoiceGroups.flatMap((group) =>
-          group.options.map((option) => option.componentProduct),
+          group.alternatives.flatMap((alternative) =>
+            alternative.options.map((option) => option.componentProduct),
+          ),
         ),
       ].map((component) => [component.id, component.name]),
     ),
     initialComboChoiceGroups: product.comboChoiceGroups.map((group) => ({
       name: group.name,
-      required: group.minSelections > 0,
-      total: group.maxSelections,
-      options: group.options.map((option) => ({
-        componentProductId: option.componentProductId,
-        quantity: 1,
+      kind: group.kind,
+      alternatives: group.alternatives.map((alternative) => ({
+        name: alternative.surchargeGroup.name,
+        surchargeGroupId: alternative.surchargeGroupId,
+        priceAdjustment: alternative.priceAdjustment.toString(),
+        required: alternative.minSelections > 0,
+        total: alternative.maxSelections,
+        options: alternative.options.map((option) => ({
+          componentProductId: option.componentProductId,
+          componentName: option.componentProduct.name,
+          quantity: option.quantity.toString(),
+        })),
       })),
     })),
   };

@@ -26,11 +26,23 @@ type CompositionOption = {
   quantity: number;
 };
 
+type CompositionAlternative = {
+  surchargeGroupId: string;
+  priceAdjustment: number;
+  options: {
+    surchargeOptionId: string;
+    quantity: number;
+  }[];
+};
+
 type CompositionGroup = {
   name: string;
+  kind?: "NORMAL" | "BASE" | "PRICE_VARIANT" | "ADD_ON";
+  pricingKey?: string;
   required: boolean;
   total?: number;
   options: CompositionOption[];
+  alternatives: CompositionAlternative[];
 };
 
 type ComboItem = {
@@ -38,11 +50,19 @@ type ComboItem = {
   quantity: number;
 };
 
-type ComboChoiceGroup = {
+type ComboChoiceAlternative = {
   name: string;
+  surchargeGroupId: string;
+  priceAdjustment: number | string;
   required: boolean;
   total: number;
   options: { componentProductId: string; quantity: number }[];
+};
+
+type ComboChoiceGroup = {
+  name: string;
+  kind: "PRICE_VARIANT" | "ADD_ON";
+  alternatives: ComboChoiceAlternative[];
 };
 
 type Props = {
@@ -63,9 +83,12 @@ type CompositionOptionRow = CompositionOption & {
 type CompositionGroupRow = {
   key: number;
   name: string;
+  kind: "NORMAL" | "BASE" | "PRICE_VARIANT" | "ADD_ON";
+  pricingKey: string;
   required: boolean;
   total: number;
   options: CompositionOptionRow[];
+  alternatives: CompositionAlternative[];
 };
 
 type ComboRow = ComboItem & {
@@ -86,9 +109,12 @@ function createInitialGroups(
       {
         key: 0,
         name: "Base",
+        kind: "BASE",
+        pricingKey: "base-default",
         required: true,
         total: 1,
         options: [{ key: 0, stockItemId: "", quantity: 50 }],
+        alternatives: [],
       },
     ];
   }
@@ -96,12 +122,15 @@ function createInitialGroups(
   return groups.map((group, groupIndex) => ({
     key: groupIndex,
     name: group.name,
+    kind: group.kind ?? "NORMAL",
+    pricingKey: group.pricingKey ?? `group-${groupIndex}`,
     required: group.required,
     total: group.total ?? 1,
     options: group.options.map((option, optionIndex) => ({
       ...option,
       key: optionIndex,
     })),
+    alternatives: group.alternatives,
   }));
 }
 
@@ -138,6 +167,8 @@ export function EditProductFields({
           ? Math.max(...groups.map((group) => group.key)) + 1
           : 0,
         name: "",
+        kind: "NORMAL",
+        pricingKey: `group-${groups.length}`,
         required: true,
         total: 1,
         options: [
@@ -147,6 +178,7 @@ export function EditProductFields({
             quantity: 1,
           },
         ],
+        alternatives: [],
       },
     ]);
   }
@@ -241,6 +273,8 @@ export function EditProductFields({
 
   const compositionPayload = compositionGroups.map((group, groupIndex) => ({
     name: group.name.trim(),
+    kind: group.kind,
+    pricingKey: group.pricingKey,
     minSelections: group.required ? 1 : 0,
     maxSelections: group.total,
     total: group.total,
@@ -250,6 +284,7 @@ export function EditProductFields({
       quantity: Number(option.quantity),
       position: optionIndex,
     })),
+    alternatives: group.alternatives,
   }));
 
   if (type === "FRACTIONAL") {
@@ -268,7 +303,6 @@ export function EditProductFields({
           name="compositionGroups"
           value={JSON.stringify(compositionPayload)}
         />
-
         <div className="space-y-5">
           {compositionGroups.map((group, groupIndex) => (
             <div
@@ -437,11 +471,19 @@ export function EditProductFields({
           value={JSON.stringify(
             initialComboChoiceGroups.map((group, groupIndex) => ({
               name: group.name,
-              minSelections: group.required ? 1 : 0,
-              maxSelections: group.total,
-              total: group.total,
+              kind: group.kind ?? "PRICE_VARIANT",
               position: groupIndex,
-              options: group.options,
+              alternatives: group.alternatives.map(
+                (alternative, alternativeIndex) => ({
+                  name: alternative.name,
+                  surchargeGroupId: alternative.surchargeGroupId,
+                  priceAdjustment: Number(alternative.priceAdjustment ?? 0),
+                  minSelections: alternative.required ? 1 : 0,
+                  maxSelections: alternative.total,
+                  position: alternativeIndex,
+                  options: alternative.options,
+                }),
+              ),
             })),
           )}
         />

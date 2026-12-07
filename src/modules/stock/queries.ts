@@ -27,16 +27,14 @@ export async function listActiveProductsWithStockDetails() {
     where: {
       active: true,
       isDraft: false,
-      stockItemId: {
-        not: null,
+      type: {
+        in: ["STANDARD", "SUPPLY", "FRACTIONAL", "COMBO"],
       },
     },
     include: {
       category: true,
       stockItem: {
-        include: {
-          balance: true,
-        },
+        include: { balance: true },
       },
       stockPackaging: {
         include: {

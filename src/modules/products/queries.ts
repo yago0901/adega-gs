@@ -135,6 +135,44 @@ export async function getProductByIdForEdit(id: string) {
               position: "asc",
             },
             include: {
+              alternatives: {
+                orderBy: {
+                  position: "asc",
+                },
+                include: {
+                  surchargeGroup: {
+                    select: {
+                      id: true,
+                      name: true,
+                    },
+                  },
+                  options: {
+                    orderBy: {
+                      position: "asc",
+                    },
+                    include: {
+                      surchargeOption: {
+                        select: {
+                          id: true,
+                          productId: true,
+                          product: {
+                            select: {
+                              id: true,
+                              name: true,
+                              stockPackagingId: true,
+                              stockItem: {
+                                select: {
+                                  unit: true,
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
               options: {
                 orderBy: {
                   position: "asc",
@@ -151,6 +189,11 @@ export async function getProductByIdForEdit(id: string) {
               },
             },
           },
+        },
+      },
+      fractionalVariations: {
+        orderBy: {
+          position: "asc",
         },
       },
       comboItems: {
@@ -181,15 +224,28 @@ export async function getProductByIdForEdit(id: string) {
           position: "asc",
         },
         include: {
-          options: {
+          alternatives: {
             orderBy: {
               position: "asc",
             },
             include: {
-              componentProduct: {
+              surchargeGroup: {
                 select: {
                   id: true,
                   name: true,
+                },
+              },
+              options: {
+                orderBy: {
+                  position: "asc",
+                },
+                include: {
+                  componentProduct: {
+                    select: {
+                      id: true,
+                      name: true,
+                    },
+                  },
                 },
               },
             },
@@ -214,6 +270,50 @@ export async function listStandardSupplyProductsForCombo() {
       name: true,
     },
   });
+}
+
+export async function listProductSurchargeGroupsForForm() {
+  const groups = await prisma.productSurchargeGroup.findMany({
+    orderBy: [{ active: "desc" }, { name: "asc" }],
+    include: {
+      options: {
+        orderBy: { position: "asc" },
+        include: {
+          product: {
+            select: {
+              id: true,
+              name: true,
+              active: true,
+              stockPackagingId: true,
+              stockItem: {
+                select: {
+                  unit: true,
+                  active: true,
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  return groups.map((group) => ({
+    id: group.id,
+    name: group.name,
+    active: group.active,
+    options: group.options.map((option) => ({
+      id: option.id,
+      productId: option.productId,
+      name: option.product.name,
+      unit: option.product.stockItem?.unit ?? "UNIT",
+      isBottle:
+        option.product.stockItem?.unit === "ML" &&
+        option.product.stockPackagingId !== null,
+      active: option.product.active && Boolean(option.product.stockItem?.active),
+      priceSurcharge: option.priceSurcharge.toString(),
+    })),
+  }));
 }
 
 export type ProductFormLinkSearchKind =
@@ -260,6 +360,11 @@ export async function searchProductsForFormLink(
             stockItem: { unit: "UNIT" as const },
           }
         : {}),
+      ...(kind === "combo"
+        ? {
+            stockItem: { is: { active: true } },
+          }
+        : {}),
       ...(kind === "packaging-child"
         ? {
             stockPackagingId: null,
@@ -280,10 +385,11 @@ export async function searchProductsForFormLink(
 }
 
 export async function getNewProductPageData() {
-  const [categories, stockItems, products] = await Promise.all([
+  const [categories, stockItems, products, surchargeGroups] = await Promise.all([
     listCategoriesByName(),
     listActiveStockItemsForProductForm(),
     listStandardSupplyProductsWithPackagingMeta(),
+    listProductSurchargeGroupsForForm(),
   ]);
 
   const categoryProducts = await listProductsForCategoryManager(
@@ -295,21 +401,25 @@ export async function getNewProductPageData() {
     stockItems,
     products,
     categoryProducts,
+    surchargeGroups,
   };
 }
 
 export async function getEditProductPageData(id: string) {
-  const [product, categories, stockItems, products] = await Promise.all([
-    getProductByIdForEdit(id),
-    listCategoriesByName(),
-    listActiveStockItemsForProductForm(),
-    listStandardSupplyProductsWithPackagingMeta(),
-  ]);
+  const [product, categories, stockItems, products, surchargeGroups] =
+    await Promise.all([
+      getProductByIdForEdit(id),
+      listCategoriesByName(),
+      listActiveStockItemsForProductForm(),
+      listStandardSupplyProductsWithPackagingMeta(),
+      listProductSurchargeGroupsForForm(),
+    ]);
 
   return {
     product,
     categories,
     stockItems,
     products,
+    surchargeGroups,
   };
 }

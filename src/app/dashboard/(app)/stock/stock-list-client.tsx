@@ -56,6 +56,19 @@ function getUnitLabel(unit: string) {
   }
 }
 
+function getProductTypeLabel(type: StockListItem["productType"]) {
+  switch (type) {
+    case "FRACTIONAL":
+      return "Dose";
+    case "COMBO":
+      return "Combo";
+    case "SUPPLY":
+      return "Insumo";
+    default:
+      return "Produto";
+  }
+}
+
 export function StockListClient({ initial }: StockListClientProps) {
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -158,8 +171,8 @@ export function StockListClient({ initial }: StockListClientProps) {
         <div className="border-b border-slate-100 p-5">
           <h2 className="font-bold">Itens em estoque</h2>
           <p className="mt-1 text-sm text-slate-500">
-            Embalagens fechadas e quantidades já abertas são exibidas
-            separadamente.
+            Embalagens fechadas e quantidades abertas são exibidas separadamente.
+            Doses e combos não possuem estoque próprio.
           </p>
         </div>
 
@@ -212,7 +225,7 @@ export function StockListClient({ initial }: StockListClientProps) {
                   <TableCell>
                     <p className="font-semibold">{product.name}</p>
                     <p className="text-xs text-muted-foreground">
-                      {product.code}
+                      {product.code} · {getProductTypeLabel(product.productType)}
                     </p>
                   </TableCell>
                   <TableCell>{product.categoryName}</TableCell>
@@ -222,26 +235,45 @@ export function StockListClient({ initial }: StockListClientProps) {
                       : "—"}
                   </TableCell>
                   <TableCell className="font-semibold">
-                    {product.openQuantity > 0
+                    {product.productType === "FRACTIONAL" ||
+                    product.productType === "COMBO"
+                      ? "—"
+                      : product.openQuantity > 0
                       ? `${formatQuantity(product.openQuantity)} ${getUnitLabel(product.unit)}`
                       : product.closedQuantity > 0
                         ? "—"
                         : `${formatQuantity(0)} ${getUnitLabel(product.unit)}`}
                   </TableCell>
                   <TableCell>
-                    {formatQuantity(product.minStock)}{" "}
-                    {getUnitLabel(product.unit)}
+                    {product.productType === "FRACTIONAL" ||
+                    product.productType === "COMBO"
+                      ? "—"
+                      : `${formatQuantity(product.minStock)} ${getUnitLabel(product.unit)}`}
                   </TableCell>
                   <TableCell>
                     <Badge
-                      variant={product.isLow ? "destructive" : "default"}
+                      variant={
+                        product.productType === "FRACTIONAL" ||
+                        product.productType === "COMBO"
+                          ? "secondary"
+                          : product.isLow
+                            ? "destructive"
+                            : "default"
+                      }
                       className={
+                        product.productType !== "FRACTIONAL" &&
+                        product.productType !== "COMBO" &&
                         product.isLow
                           ? ""
                           : "bg-emerald-50 text-emerald-700 hover:bg-emerald-50"
                       }
                     >
-                      {product.isLow ? "Estoque baixo" : "Normal"}
+                      {product.productType === "FRACTIONAL" ||
+                      product.productType === "COMBO"
+                        ? "Sem estoque próprio"
+                        : product.isLow
+                          ? "Estoque baixo"
+                          : "Normal"}
                     </Badge>
                   </TableCell>
                   <TableCell>

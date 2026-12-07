@@ -41,14 +41,31 @@ type CompositionOption = {
   unit: string;
   quantity: string;
   available: string;
+  priceSurcharge: string;
+};
+
+type ComboChoiceAlternative = {
+  id: string;
+  name: string;
+  priceAdjustment: string;
+  required: boolean;
+  minQuantity: number;
+  maxQuantity: number;
+  options: CompositionOption[];
 };
 
 type CompositionGroup = {
   id: string;
   name: string;
+  kind: "NORMAL" | "BASE" | "PRICE_VARIANT" | "ADD_ON";
+  pricingKey?: string;
   required: boolean;
+  minQuantity: number;
   maxQuantity?: number;
-  options: CompositionOption[];
+  salePrice?: string;
+  purchaseCost?: string;
+  alternatives?: ComboChoiceAlternative[];
+  options?: CompositionOption[];
 };
 
 type Product = {
@@ -61,6 +78,11 @@ type Product = {
   unit: string;
   stock: string;
   canOpenFromPackaging: boolean;
+  fractionalVariations: {
+    selectedOptionIds: string[];
+    salePrice: string;
+    purchaseCost: string;
+  }[];
   composition: {
     groups: CompositionGroup[];
   } | null;
@@ -69,33 +91,86 @@ type Product = {
 function getComboGroupUnits(
   selections: CartItem["selections"],
   groupId: string,
+  alternativeId?: string,
 ) {
   return selections
-    .filter((selection) => selection.groupId === groupId)
+    .filter(
+      (selection) =>
+        selection.groupId === groupId &&
+        (!alternativeId || selection.alternativeId === alternativeId),
+    )
     .reduce((sum, selection) => sum + (selection.quantity ?? 1), 0);
+}
+
+function getEffectiveUnitPrice(
+  product: Product,
+  selections: CartItem["selections"],
+  selectedAlternatives: Record<string, string> = {},
+) {
+  return (
+    Number(product.salePrice) +
+    (product.composition?.groups ?? []).reduce((total, group) => {
+      const selectedAlternativeId =
+        selectedAlternatives[group.id] ??
+        selections.find((selection) => selection.groupId === group.id)
+          ?.alternativeId;
+      const alternative = group.alternatives?.find(
+        (item) => item.id === selectedAlternativeId,
+      );
+      if (!alternative) return total;
+
+      const selectedOptions = selections.filter(
+        (selection) =>
+          selection.groupId === group.id &&
+          selection.alternativeId === alternative.id,
+      );
+      const surcharge = selectedOptions.reduce((sum, selection) => {
+        const option = alternative.options.find(
+          (item) => item.id === selection.optionId,
+        );
+        return (
+          sum +
+          Number(option?.priceSurcharge ?? 0) * (selection.quantity ?? 1)
+        );
+      }, 0);
+
+      return total + Number(alternative.priceAdjustment) + surcharge;
+    }, 0)
+  );
 }
 
 function ComboChoiceField({
   id,
-  group,
+  groupId,
+  alternativeId,
+  groupName,
+  alternative,
+  required,
   selections,
   disabled,
   onChange,
 }: {
   id: string;
-  group: CompositionGroup;
+  groupId: string;
+  alternativeId?: string;
+  groupName: string;
+  alternative: ComboChoiceAlternative;
+  required: boolean;
   selections: CartItem["selections"];
   disabled: boolean;
   onChange: (optionId: string, quantity: number) => void;
 }) {
-  const max = group.maxQuantity ?? 1;
-  const units = getComboGroupUnits(selections, group.id);
+  const max = alternative.maxQuantity;
+  const units = getComboGroupUnits(selections, groupId, alternativeId);
   const remaining = max - units;
   const chosen = selections.filter(
-    (selection) => selection.groupId === group.id,
+    (selection) =>
+      selection.groupId === groupId &&
+      selection.alternativeId === alternativeId,
   );
-  const optionsToAdd = group.options.filter(
+  const optionsToAdd = alternative.options.filter(
     (option) =>
+      Number(option.available) > 0 &&
       !chosen.some((selection) => selection.optionId === option.id),
   );
 
@@ -106,8 +181,8 @@ function ComboChoiceField({
           htmlFor={id}
           className="mb-1 block text-sm font-medium text-gray-700"
         >
-          {group.name}
-          {group.required ? " *" : " (opcional)"}
+          {groupName}
+          {required ? " *" : " (opcional)"}
         </label>
 
         <select
@@ -124,14 +199,22 @@ function ComboChoiceField({
           className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
         >
           <option value="">
-            {group.required ? "Selecione uma opção..." : "Não adicionar"}
+            {required ? "Selecione uma opção..." : "Não adicionar"}
           </option>
 
-          {group.options.map((option) => (
+          {alternative.options
+            .filter(
+              (option) =>
+                Number(option.available) > 0 ||
+                chosen.some((selection) => selection.optionId === option.id),
+            )
+            .map((option) => (
             <option key={option.id} value={option.id}>
-              {option.name} — {option.available} em estoque
+              {option.name} — +
+              {currency.format(Number(option.priceSurcharge))} —{" "}
+              {option.available} em estoque
             </option>
-          ))}
+            ))}
         </select>
       </div>
     );
@@ -141,8 +224,8 @@ function ComboChoiceField({
     <div className="rounded-lg border border-gray-200 p-3">
       <div className="mb-2 flex items-center justify-between text-sm font-medium text-gray-700">
         <span>
-          {group.name}
-          {group.required ? " *" : " (opcional)"}
+          {groupName}
+          {required ? " *" : " (opcional)"}
         </span>
         <span className={units === max ? "text-emerald-700" : "text-amber-700"}>
           {units} de {max}
@@ -151,17 +234,23 @@ function ComboChoiceField({
 
       <div className="space-y-2">
         {chosen.map((selection) => {
-          const option = group.options.find(
+          const option = alternative.options.find(
             (item) => item.id === selection.optionId,
           );
 
           if (!option) return null;
 
-          const rowMax = (selection.quantity ?? 1) + remaining;
+          const rowMax = Math.min(
+            (selection.quantity ?? 1) + remaining,
+            Number(option.available),
+          );
 
           return (
             <div key={option.id} className="flex items-center gap-2">
-              <span className="flex-1 text-sm">{option.name}</span>
+              <span className="flex-1 text-sm">
+                {option.name} — +
+                {currency.format(Number(option.priceSurcharge))}
+              </span>
               <input
                 type="number"
                 min={1}
@@ -197,15 +286,17 @@ function ComboChoiceField({
           disabled={disabled}
           onChange={(event) => {
             if (event.target.value) {
-              onChange(event.target.value, remaining);
+              onChange(event.target.value, 1);
             }
           }}
           className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
         >
-          <option value="">Adicionar sabor...</option>
+          <option value="">Adicionar produto...</option>
           {optionsToAdd.map((option) => (
             <option key={option.id} value={option.id}>
-              {option.name} — {option.available} em estoque
+              {option.name} — +
+              {currency.format(Number(option.priceSurcharge))} —{" "}
+              {option.available} em estoque
             </option>
           ))}
         </select>
@@ -233,8 +324,10 @@ type CartItem = {
   id: string;
   product: Product;
   quantity: number;
+  selectedAlternatives: Record<string, string>;
   selections: {
     groupId: string;
+    alternativeId?: string;
     optionId: string;
     quantity?: number;
   }[];
@@ -268,6 +361,7 @@ type SaleRequestItem = {
   quantity: number;
   selections: {
     groupId: string;
+    alternativeId?: string;
     optionId: string;
     quantity?: number;
   }[];
@@ -582,7 +676,13 @@ export default function PosClient({
 
   const itemsTotal = cart.reduce(
     (sum, item) =>
-      sum + Number(item.product.salePrice) * item.quantity,
+      sum +
+      getEffectiveUnitPrice(
+        item.product,
+        item.selections,
+        item.selectedAlternatives,
+      ) *
+        item.quantity,
     0,
   );
 
@@ -740,24 +840,61 @@ export default function PosClient({
 
     if (!item.product.composition) return true;
 
-    return item.product.composition.groups.some((group) => {
-      if (item.product.type === "COMBO" || (group.maxQuantity ?? 1) > 1) {
-        const units = getComboGroupUnits(item.selections, group.id);
-        const max = group.maxQuantity ?? 1;
+    const groups = item.product.composition.groups;
 
-        if (group.required) return units !== max;
+    if (item.product.type === "COMBO") {
+      return groups.some((group) => {
+        const alternatives = group.alternatives ?? [];
+        const selected = alternatives.filter(
+          (alternative) =>
+            getComboGroupUnits(
+              item.selections,
+              group.id,
+              alternative.id,
+            ) > 0,
+        );
 
-        return units !== 0 && units !== max;
-      }
+        if (group.kind === "PRICE_VARIANT" && selected.length !== 1) {
+          return true;
+        }
 
-      if (!group.required) return false;
+        return alternatives.some((alternative) => {
+          const units = getComboGroupUnits(
+            item.selections,
+            group.id,
+            alternative.id,
+          );
+          const minimum =
+            group.kind === "PRICE_VARIANT"
+              ? units > 0
+                ? Math.max(1, alternative.minQuantity)
+                : 0
+              : alternative.minQuantity;
 
-      return !item.selections.some(
-        (selection) =>
-          selection.groupId === group.id &&
-          group.options.some(
-            (option) => option.id === selection.optionId,
+          return (
+            units > alternative.maxQuantity ||
+            units < minimum
+          );
+        });
+      });
+    }
+
+    return groups.some((group) => {
+      const units = getComboGroupUnits(item.selections, group.id);
+      const max = group.maxQuantity ?? 1;
+      const selectedAlternativeIds = new Set(
+        item.selections
+          .filter((selection) => selection.groupId === group.id)
+          .map((selection) => selection.alternativeId)
+          .filter((alternativeId): alternativeId is string =>
+            Boolean(alternativeId),
           ),
+      );
+
+      return (
+        units > max ||
+        units < group.minQuantity ||
+        selectedAlternativeIds.size > 1
       );
     });
   });
@@ -781,6 +918,7 @@ export default function PosClient({
             id: crypto.randomUUID(),
             product,
             quantity: 1,
+            selectedAlternatives: {},
             selections: [],
           },
         ];
@@ -812,6 +950,7 @@ export default function PosClient({
           id: crypto.randomUUID(),
           product,
           quantity: 1,
+          selectedAlternatives: {},
           selections: [],
         },
       ];
@@ -854,6 +993,7 @@ export default function PosClient({
   function setComboChoiceQuantity(
     cartItemId: string,
     groupId: string,
+    alternativeId: string | undefined,
     optionId: string,
     quantity: number,
   ) {
@@ -861,48 +1001,80 @@ export default function PosClient({
       current.map((item) => {
         if (item.id !== cartItemId) return item;
 
-        const selections = item.selections.filter(
-          (selection) =>
+        const group = item.product.composition?.groups.find(
+          (choiceGroup) => choiceGroup.id === groupId,
+        );
+        const selections = item.selections.filter((selection) => {
+          const isOtherAlternative =
+            (item.product.type === "FRACTIONAL" ||
+              group?.kind === "PRICE_VARIANT") &&
+            quantity > 0 &&
+            selection.groupId === groupId &&
+            selection.alternativeId !== alternativeId;
+
+          return (
+            !isOtherAlternative &&
             !(
               selection.groupId === groupId &&
+              (alternativeId === undefined ||
+                selection.alternativeId === alternativeId) &&
               selection.optionId === optionId
-            ),
-        );
+            )
+          );
+        });
 
         if (quantity > 0) {
-          selections.push({ groupId, optionId, quantity });
+          selections.push({
+            groupId,
+            ...(alternativeId ? { alternativeId } : {}),
+            optionId,
+            quantity,
+          });
+        }
+
+        const selectedAlternatives = { ...item.selectedAlternatives };
+        if (alternativeId && quantity > 0) {
+          selectedAlternatives[groupId] = alternativeId;
+        } else if (
+          alternativeId &&
+          !selections.some(
+            (selection) =>
+              selection.groupId === groupId &&
+              selection.alternativeId === alternativeId,
+          )
+        ) {
+          delete selectedAlternatives[groupId];
         }
 
         return {
           ...item,
           selections,
+          selectedAlternatives,
         };
       }),
     );
   }
 
-  function selectCompositionOption(
+  function selectComboAlternative(
     cartItemId: string,
     groupId: string,
-    optionId: string,
+    alternativeId: string,
   ) {
     setCart((current) =>
-      current.map((item) => {
-        if (item.id !== cartItemId) return item;
-
-        const selections = item.selections.filter(
-          (selection) => selection.groupId !== groupId,
-        );
-
-        if (optionId) {
-          selections.push({ groupId, optionId });
-        }
-
-        return {
-          ...item,
-          selections,
-        };
-      }),
+      current.map((item) =>
+        item.id === cartItemId
+          ? {
+              ...item,
+              selectedAlternatives: {
+                ...item.selectedAlternatives,
+                [groupId]: alternativeId,
+              },
+              selections: item.selections.filter(
+                (selection) => selection.groupId !== groupId,
+              ),
+            }
+          : item,
+      ),
     );
   }
 
@@ -1976,7 +2148,13 @@ export default function PosClient({
           id: item.id,
           name: item.product.name,
           quantity: item.quantity,
-          lineTotal: Number(item.product.salePrice) * item.quantity,
+          lineTotal:
+            getEffectiveUnitPrice(
+              item.product,
+              item.selections,
+              item.selectedAlternatives,
+            ) *
+            item.quantity,
         }))}
         itemsTotal={itemsTotal}
         deliveryFeeAmount={deliveryFeeAmount}
@@ -2578,7 +2756,13 @@ export default function PosClient({
                         </p>
 
                         <p className="text-sm text-gray-500">
-                          {currency.format(Number(item.product.salePrice))}
+                          {currency.format(
+                            getEffectiveUnitPrice(
+                              item.product,
+                              item.selections,
+                              item.selectedAlternatives,
+                            ),
+                          )}
                         </p>
                       </div>
 
@@ -2594,72 +2778,144 @@ export default function PosClient({
 
                     {hasCompositionChoices(item.product) ? (
                       <div className="mt-3 space-y-3">
+                        {item.product.type === "COMBO" && (
+                          <p className="text-xs text-gray-500">
+                            Escolha uma única alternativa de preço. Os
+                            complementos podem ser selecionados separadamente.
+                          </p>
+                        )}
+                        {item.product.type === "FRACTIONAL" && (
+                          <p className="text-xs text-gray-500">
+                            Escolha os grupos e opções desejados. O preço é
+                            atualizado conforme as escolhas.
+                          </p>
+                        )}
+
                         {item.product.composition?.groups.map((group) => {
-                          if (
-                            item.product.type === "COMBO" ||
-                            (group.maxQuantity ?? 1) > 1
-                          ) {
+                          const alternatives = group.alternatives ?? [];
+                          const selectedAlternativeId =
+                            item.selectedAlternatives[group.id] ??
+                            item.selections.find(
+                              (selection) => selection.groupId === group.id,
+                            )?.alternativeId ??
+                            (alternatives.length === 1
+                              ? alternatives[0].id
+                              : "");
+                          const selectedAlternative = alternatives.find(
+                            (alternative) =>
+                              alternative.id === selectedAlternativeId,
+                          );
+                          const exclusiveChoice =
+                            item.product.type === "FRACTIONAL" ||
+                            group.kind === "PRICE_VARIANT";
+
+                          if (exclusiveChoice) {
                             return (
-                              <ComboChoiceField
-                                key={group.id}
-                                id={`${item.id}-${group.id}`}
-                                group={group}
-                                selections={item.selections}
-                                disabled={isSaleAwaitingConfirmation}
-                                onChange={(optionId, quantity) =>
-                                  setComboChoiceQuantity(
-                                    item.id,
-                                    group.id,
-                                    optionId,
-                                    quantity,
-                                  )
-                                }
-                              />
+                              <div key={group.id} className="space-y-2">
+                                {alternatives.length > 1 && (
+                                  <>
+                                    <label
+                                      htmlFor={`${item.id}-${group.id}`}
+                                      className="mb-1 block text-sm font-medium text-gray-700"
+                                    >
+                                      {group.name}
+                                      {group.required ? " *" : " (opcional)"}
+                                    </label>
+                                    <select
+                                      id={`${item.id}-${group.id}`}
+                                      value={selectedAlternativeId}
+                                      disabled={isSaleAwaitingConfirmation}
+                                      onChange={(event) =>
+                                        selectComboAlternative(
+                                          item.id,
+                                          group.id,
+                                          event.target.value,
+                                        )
+                                      }
+                                      className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
+                                    >
+                                      <option value="">
+                                        {group.required
+                                          ? "Selecione uma alternativa..."
+                                          : "Não adicionar"}
+                                      </option>
+                                      {alternatives.map((alternative) => (
+                                        <option
+                                          key={alternative.id}
+                                          value={alternative.id}
+                                        >
+                                          {alternative.name} — acréscimo{" "}
+                                          {currency.format(
+                                            Number(
+                                              alternative.priceAdjustment,
+                                            ),
+                                          )}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </>
+                                )}
+
+                                {selectedAlternative && (
+                                  <ComboChoiceField
+                                    id={`${item.id}-${group.id}-${selectedAlternative.id}`}
+                                    groupId={group.id}
+                                    alternativeId={selectedAlternative.id}
+                                    groupName={
+                                      alternatives.length > 1
+                                        ? selectedAlternative.name
+                                        : group.name
+                                    }
+                                    alternative={selectedAlternative}
+                                    required={group.required}
+                                    selections={item.selections}
+                                    disabled={isSaleAwaitingConfirmation}
+                                    onChange={(optionId, quantity) =>
+                                      setComboChoiceQuantity(
+                                        item.id,
+                                        group.id,
+                                        selectedAlternative.id,
+                                        optionId,
+                                        quantity,
+                                      )
+                                    }
+                                  />
+                                )}
+                              </div>
                             );
                           }
 
-                          const selectedOption = item.selections.find(
-                            (selection) => selection.groupId === group.id,
-                          );
-
-                          const availableOptions = group.options;
-
                           return (
-                            <div key={group.id}>
-                              <label
-                                htmlFor={`${item.id}-${group.id}`}
-                                className="mb-1 block text-sm font-medium text-gray-700"
-                              >
+                            <div key={group.id} className="space-y-2">
+                              <p className="text-sm font-medium text-gray-700">
                                 {group.name}
-                                {group.required ? " *" : " (opcional)"}
-                              </label>
-
-                              <select
-                                id={`${item.id}-${group.id}`}
-                                value={selectedOption?.optionId ?? ""}
-                                disabled={isSaleAwaitingConfirmation}
-                                onChange={(event) =>
-                                  selectCompositionOption(
-                                    item.id,
-                                    group.id,
-                                    event.target.value,
-                                  )
-                                }
-                                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
-                              >
-                                <option value="">
-                                  {group.required
-                                    ? "Selecione uma opção..."
-                                    : "Não adicionar"}
-                                </option>
-
-                                {availableOptions.map((option) => (
-                                  <option key={option.id} value={option.id}>
-                                    {option.name} — {option.quantity}{" "}
-                                    {option.unit}
-                                  </option>
-                                ))}
-                              </select>
+                              </p>
+                              {alternatives.map((alternative) => (
+                                <ComboChoiceField
+                                  key={alternative.id}
+                                  id={`${item.id}-${group.id}-${alternative.id}`}
+                                  groupId={group.id}
+                                  alternativeId={alternative.id}
+                                  groupName={
+                                    alternatives.length > 1
+                                      ? `${group.name} — ${alternative.name}`
+                                      : group.name
+                                  }
+                                  alternative={alternative}
+                                  required={alternative.required}
+                                  selections={item.selections}
+                                  disabled={isSaleAwaitingConfirmation}
+                                  onChange={(optionId, quantity) =>
+                                    setComboChoiceQuantity(
+                                      item.id,
+                                      group.id,
+                                      alternative.id,
+                                      optionId,
+                                      quantity,
+                                    )
+                                  }
+                                />
+                              ))}
                             </div>
                           );
                         })}
@@ -2706,7 +2962,12 @@ export default function PosClient({
 
                           <span className="ml-auto font-semibold">
                             {currency.format(
-                              Number(item.product.salePrice) * item.quantity,
+                              getEffectiveUnitPrice(
+                                item.product,
+                                item.selections,
+                                item.selectedAlternatives,
+                              ) *
+                                item.quantity,
                             )}
                           </span>
                         </div>
@@ -2747,7 +3008,12 @@ export default function PosClient({
 
                         <span className="ml-auto font-semibold">
                           {currency.format(
-                            Number(item.product.salePrice) * item.quantity,
+                            getEffectiveUnitPrice(
+                              item.product,
+                              item.selections,
+                              item.selectedAlternatives,
+                            ) *
+                              item.quantity,
                           )}
                         </span>
                       </div>

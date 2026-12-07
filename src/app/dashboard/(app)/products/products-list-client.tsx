@@ -304,13 +304,21 @@ export function ProductsListClient({
           </nav>
 
           {activeView === "CATALOG" ? (
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="rounded-lg bg-emerald-600 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-700"
-            >
-              + Novo produto
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <a
+                href="/dashboard/products/additions"
+                className="rounded-lg border border-emerald-700 px-5 py-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
+              >
+                Acréscimos
+              </a>
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="rounded-lg bg-emerald-600 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-700"
+              >
+                + Novo produto
+              </button>
+            </div>
           ) : null}
 
           <SignOutButton />

@@ -15,6 +15,7 @@ export type StockListItem = {
   id: string;
   name: string;
   code: string;
+  productType: "STANDARD" | "SUPPLY" | "FRACTIONAL" | "COMBO";
   categoryName: string;
   closedQuantity: number;
   openQuantity: number;
@@ -54,7 +55,9 @@ export async function listStockItems(
   const where: Prisma.ProductWhereInput = {
     active: true,
     isDraft: false,
-    stockItemId: { not: null },
+    type: {
+      in: ["STANDARD", "SUPPLY", "FRACTIONAL", "COMBO"],
+    },
   };
 
   if (query.search) {
@@ -88,6 +91,8 @@ export async function listStockItems(
   });
 
   let items = products.map((product) => {
+    const isVirtualStock =
+      product.type === "FRACTIONAL" || product.type === "COMBO";
     const stockQuantity = Number(
       product.stockItem?.balance?.quantity.toString() ?? 0,
     );
@@ -98,12 +103,18 @@ export async function listStockItems(
     // SELF (garrafa/ml): fechado no stockPackaging; aberto no stockItem.
     // Embalagem comercial (fardo/pack) e unidade simples (lata/maço):
     // saldo fica no stockItem e aparece em "Fechados"/unidades.
-    const closedQuantity = hasSelfPackaging
-      ? Number(packaging?.balance?.quantity.toString() ?? 0)
-      : stockQuantity;
+    const closedQuantity = isVirtualStock
+      ? 0
+      : hasSelfPackaging
+        ? Number(packaging?.balance?.quantity.toString() ?? 0)
+        : stockQuantity;
 
     const openQuantity =
-      hasSelfPackaging && !isCommercialPackaging ? stockQuantity : 0;
+      isVirtualStock
+        ? 0
+        : hasSelfPackaging && !isCommercialPackaging
+          ? stockQuantity
+          : 0;
     const minStock = Number(product.stockItem?.minStock.toString() ?? 0);
     const available = closedQuantity + openQuantity;
 
@@ -111,12 +122,15 @@ export async function listStockItems(
       id: product.id,
       name: product.name,
       code: product.code,
+      productType: product.type as StockListItem["productType"],
       categoryName: product.category.name,
       closedQuantity,
       openQuantity,
       minStock,
-      unit: product.stockItem?.unit ?? "UNIT",
-      isLow: isLowStock(available, minStock),
+      unit: isVirtualStock ? "UNIT" : (product.stockItem?.unit ?? "UNIT"),
+      isLow: isVirtualStock
+        ? false
+        : isLowStock(available, minStock),
       canOpenPackaging: isCommercialPackaging,
       canOpenBottle:
         Boolean(packaging) &&

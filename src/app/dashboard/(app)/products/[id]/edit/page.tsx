@@ -52,11 +52,21 @@ async function EditProductContent({
   const initialCompositionGroups =
     product.composition?.groups.map((group) => ({
       name: group.name,
+      kind: group.kind,
+      pricingKey: group.pricingKey,
       required: group.minSelections > 0,
       total: group.maxSelections,
       options: group.options.map((option) => ({
         stockItemId: option.stockItemId,
         quantity: option.quantity.toNumber(),
+      })),
+      alternatives: group.alternatives.map((alternative) => ({
+        surchargeGroupId: alternative.surchargeGroupId,
+        priceAdjustment: alternative.priceAdjustment.toNumber(),
+        options: alternative.options.map((option) => ({
+          surchargeOptionId: option.surchargeOptionId,
+          quantity: option.quantity.toNumber(),
+        })),
       })),
     })) ?? [];
 
@@ -230,31 +240,33 @@ async function EditProductContent({
               />
             )}
 
-            {product.stockItem && (
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <label className="text-sm font-medium">
-                  Estoque mínimo
-                  <input
-                    name="minStock"
-                    type="number"
-                    min="0"
-                    step="0.001"
-                    defaultValue={minStock}
-                    className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                  />
-                </label>
+            {product.stockItem &&
+              product.type !== "FRACTIONAL" &&
+              product.type !== "COMBO" && (
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <label className="text-sm font-medium">
+                    Estoque mínimo
+                    <input
+                      name="minStock"
+                      type="number"
+                      min="0"
+                      step="0.001"
+                      defaultValue={minStock}
+                      className="mt-2 w-full rounded-lg border border-slate-300 p-3"
+                    />
+                  </label>
 
-                <label className="text-sm font-medium">
-                  Custo de compra (R$)
-                  <CurrencyFormField
-                    name="purchaseCost"
-                    allowZero
-                    defaultValue={purchaseCost}
-                    className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                  />
-                </label>
-              </div>
-            )}
+                  <label className="text-sm font-medium">
+                    Custo de compra (R$)
+                    <CurrencyFormField
+                      name="purchaseCost"
+                      allowZero
+                      defaultValue={purchaseCost}
+                      className="mt-2 w-full rounded-lg border border-slate-300 p-3"
+                    />
+                  </label>
+                </div>
+              )}
           </section>
 
           <EditProductFields
@@ -275,29 +287,50 @@ async function EditProductContent({
             initialComboChoiceGroups={product.comboChoiceGroups.map(
               (group) => ({
                 name: group.name,
-                required: group.minSelections > 0,
-                total: group.maxSelections,
-                options: group.options.map((option) => ({
-                  componentProductId: option.componentProductId,
-                  quantity: 1,
+                kind: group.kind,
+                alternatives: group.alternatives.map((alternative) => ({
+                  name: alternative.surchargeGroup.name,
+                  surchargeGroupId: alternative.surchargeGroupId,
+                  priceAdjustment: alternative.priceAdjustment.toNumber(),
+                  required: alternative.minSelections > 0,
+                  total: alternative.maxSelections,
+                  options: alternative.options.map((option) => ({
+                    componentProductId: option.componentProductId,
+                    quantity: option.quantity.toNumber(),
+                  })),
                 })),
               }),
             )}
           />
 
-          <section className="border-t border-slate-100 pt-6">
-            <h2 className="mb-4 font-bold">Preço de venda</h2>
+          {product.type === "FRACTIONAL" || product.type === "COMBO" ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="text-sm font-medium">
+                Preço-base de venda (R$) *
+                <CurrencyFormField
+                  name="salePrice"
+                  required
+                  defaultValue={product.salePrice.toString()}
+                  className="mt-2 w-full rounded-lg border border-slate-300 p-3"
+                />
+              </label>
+              <input type="hidden" name="purchaseCost" value="0" />
+            </div>
+          ) : (
+            <section className="border-t border-slate-100 pt-6">
+              <h2 className="mb-4 font-bold">Preço de venda</h2>
 
-            <label className="block text-sm font-medium">
-              Preço de venda (R$) *
-              <CurrencyFormField
-                name="salePrice"
-                required
-                defaultValue={product.salePrice.toString()}
-                className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-              />
-            </label>
-          </section>
+              <label className="block text-sm font-medium">
+                Preço de venda (R$) *
+                <CurrencyFormField
+                  name="salePrice"
+                  required
+                  defaultValue={product.salePrice.toString()}
+                  className="mt-2 w-full rounded-lg border border-slate-300 p-3"
+                />
+              </label>
+            </section>
+          )}
 
           <div className="flex flex-wrap justify-end gap-3 border-t border-slate-100 pt-6">
             <Link

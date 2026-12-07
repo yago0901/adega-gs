@@ -87,12 +87,6 @@ export function LoginForm() {
               <label htmlFor="password" className="block text-sm font-medium">
                 Senha
               </label>
-              <Link
-                href="/forgot-password"
-                className="text-xs font-medium text-emerald-400 hover:underline"
-              >
-                Esqueci a senha
-              </Link>
             </div>
             <PasswordInput
               id="password"
@@ -106,6 +100,12 @@ export function LoginForm() {
               className="w-full rounded-lg border border-[#383a42] bg-[#111216] px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
             />
           </div>
+          <Link
+            href="/forgot-password"
+            className="text-xs font-medium text-emerald-400 hover:underline"
+          >
+            Esqueci a senha
+          </Link>
 
           {resetOk ? (
             <p className="rounded-lg border border-emerald-900 bg-emerald-950/40 p-3 text-sm text-emerald-300">

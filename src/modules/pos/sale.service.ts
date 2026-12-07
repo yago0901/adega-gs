@@ -26,23 +26,6 @@ const componentProductInclude = {
     },
   },
   stockPackaging: true,
-  composition: {
-    include: {
-      groups: {
-        include: {
-          options: {
-            include: {
-              stockItem: {
-                include: {
-                  balance: true,
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  },
 } satisfies Prisma.ProductInclude;
 
 export async function finalizeSaleRecord(
@@ -359,10 +342,39 @@ export async function finalizeSaleRecord(
                       },
                     },
                   },
+                  alternatives: {
+                    include: {
+                      surchargeGroup: {
+                        include: {
+                          options: true,
+                        },
+                      },
+                      options: {
+                        include: {
+                          surchargeOption: {
+                            include: {
+                              product: {
+                                include: {
+                                  stockItem: {
+                                    include: {
+                                      balance: true,
+                                      packagings: true,
+                                    },
+                                  },
+                                  stockPackaging: true,
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
                 },
               },
             },
           },
+          fractionalVariations: true,
           comboItems: {
             include: {
               componentProduct: {
@@ -379,10 +391,19 @@ export async function finalizeSaleRecord(
           },
           comboChoiceGroups: {
             include: {
-              options: {
+              alternatives: {
                 include: {
-                  componentProduct: {
-                    include: componentProductInclude,
+                  surchargeGroup: {
+                    include: {
+                      options: true,
+                    },
+                  },
+                  options: {
+                    include: {
+                      componentProduct: {
+                        include: componentProductInclude,
+                      },
+                    },
                   },
                 },
               },
@@ -395,6 +416,20 @@ export async function finalizeSaleRecord(
         products.map((product) => [product.id, product]),
       );
 
+      function getProductCost(
+        component: {
+          stockItem: { purchaseCost: Prisma.Decimal } | null;
+          stockPackaging: { conversionFactor: Prisma.Decimal } | null;
+        },
+        consumedQuantity: Prisma.Decimal,
+      ) {
+        const unitCost = component.stockItem?.purchaseCost ?? new Prisma.Decimal(0);
+        const conversionFactor =
+          component.stockPackaging?.conversionFactor ?? new Prisma.Decimal(1);
+
+        return unitCost.mul(conversionFactor).mul(consumedQuantity);
+      }
+
       const saleItems = items.map((request) => {
         const product = productMap.get(request.productId);
 
@@ -405,9 +440,19 @@ export async function finalizeSaleRecord(
         }
 
         const quantity = new Prisma.Decimal(String(request.quantity));
-        const unitPrice = new Prisma.Decimal(product.salePrice);
-        const itemTotal = unitPrice.mul(quantity);
         const selections = request.selections ?? [];
+        let unitPrice = new Prisma.Decimal(product.salePrice);
+        let unitCost = new Prisma.Decimal(0);
+        let compositionSelections: {
+          groupName: string;
+          optionName: string;
+          stockItemId: string;
+          stockItemName: string;
+          quantity: Prisma.Decimal;
+          unit: "UNIT" | "ML" | "GRAM";
+          unitPrice: Prisma.Decimal;
+          purchaseCost: Prisma.Decimal;
+        }[] = [];
 
         if (
           product.type !== "FRACTIONAL" &&
@@ -419,73 +464,186 @@ export async function finalizeSaleRecord(
           );
         }
 
-        const comboChoiceSelections =
-          product.type === "COMBO"
-            ? selections.map((selection) => {
-              const group = product.comboChoiceGroups.find(
-                (item) => item.id === selection.groupId,
+        if (product.type === "COMBO") {
+          compositionSelections = selections.map((selection, index) => {
+            const group = product.comboChoiceGroups.find(
+              (item) => item.id === selection.groupId,
+            );
+            const alternative = group?.alternatives.find(
+              (item) => item.id === selection.alternativeId,
+            );
+            const option = alternative?.options.find(
+              (item) => item.id === selection.optionId,
+            );
+
+            if (!group || !alternative || !option) {
+              throw new Error(`Escolha inválida no combo ${product.name}.`);
+            }
+
+            const component = option.componentProduct;
+            const selectedCount = new Prisma.Decimal(
+              String(selection.quantity ?? 1),
+            );
+            const consumedQuantity = option.quantity.mul(selectedCount);
+            const surchargeOption = alternative.surchargeGroup.options.find(
+              (item) => item.productId === component.id,
+            );
+
+            if (!alternative.surchargeGroup.active || !surchargeOption) {
+              throw new Error(
+                `A opção ${component.name} não está ativa no grupo de acréscimos.`,
               );
+            }
 
-              const option = group?.options.find(
-                (item) => item.id === selection.optionId,
+            const firstForAlternative = !selections
+              .slice(0, index)
+              .some(
+                (previous) =>
+                  previous.groupId === group.id &&
+                  previous.alternativeId === alternative.id,
               );
+            const alternativeAdjustment = firstForAlternative
+              ? alternative.priceAdjustment
+              : new Prisma.Decimal(0);
+            const selectedSurcharge = surchargeOption.priceSurcharge.mul(
+              selectedCount,
+            );
+            const stockItem = component.stockItem;
 
-              if (!group || !option) {
-                throw new Error(
-                  `Escolha inválida no combo ${product.name}.`,
-                );
-              }
+            return {
+              groupName: `${group.name} — ${alternative.name}`,
+              optionName: component.name,
+              stockItemId: component.stockItemId ?? "",
+              stockItemName: stockItem?.name ?? component.name,
+              quantity: consumedQuantity,
+              unit: component.stockPackagingId
+                ? ("UNIT" as const)
+                : (stockItem?.unit ?? ("UNIT" as const)),
+              unitPrice: alternativeAdjustment.plus(selectedSurcharge),
+              purchaseCost: getProductCost(component, consumedQuantity),
+            };
+          });
+          unitPrice = unitPrice.plus(
+            compositionSelections.reduce(
+              (sum, selection) => sum.plus(selection.unitPrice),
+              new Prisma.Decimal(0),
+            ),
+          );
+          unitCost = product.comboItems.reduce(
+            (sum, item) =>
+              sum.plus(
+                getProductCost(
+                  item.componentProduct,
+                  item.quantity,
+                ),
+              ),
+            new Prisma.Decimal(0),
+          );
+          unitCost = unitCost.plus(
+            compositionSelections.reduce(
+              (sum, selection) => sum.plus(selection.purchaseCost),
+              new Prisma.Decimal(0),
+            ),
+          );
+        }
 
-              const component = option.componentProduct;
+        if (product.type === "FRACTIONAL") {
+          const composition = product.composition;
+          if (!composition) {
+            throw new Error(
+              `O produto ${product.name} não possui composição cadastrada.`,
+            );
+          }
 
-              return {
-                groupName: group.name,
-                optionName: component.name,
-                stockItemId: component.stockItemId ?? "",
-                stockItemName: component.name,
-                quantity: option.quantity.mul(selection.quantity ?? 1),
-                unit: component.stockPackagingId
-                  ? ("UNIT" as const)
-                  : (component.stockItem?.unit ?? ("UNIT" as const)),
-              };
-            })
-            : [];
+          compositionSelections = selections.map((selection, index) => {
+            const group = composition.groups.find(
+              (item) => item.id === selection.groupId,
+            );
+            const alternative = group?.alternatives.find(
+              (item) => item.id === selection.alternativeId,
+            );
+            const option = alternative?.options.find(
+              (item) => item.id === selection.optionId,
+            );
 
-        const compositionSelections =
-          product.type === "COMBO"
-            ? comboChoiceSelections
-            : product.type === "FRACTIONAL"
-            ? selections.map((selection) => {
-              const group = product.composition?.groups.find(
-                (item) => item.id === selection.groupId,
+            if (!group || !alternative || !option) {
+              throw new Error(
+                `Escolha inválida na composição de ${product.name}.`,
               );
+            }
 
-              const option = group?.options.find(
-                (item) => item.id === selection.optionId,
+            const component = option.surchargeOption.product;
+            const selectedCount = new Prisma.Decimal(
+              String(selection.quantity ?? 1),
+            );
+            const optionQuantity =
+              component.stockItem?.unit === "UNIT"
+                ? new Prisma.Decimal(1)
+                : option.quantity;
+            const consumedQuantity = optionQuantity.mul(selectedCount);
+            const firstForAlternative = !selections
+              .slice(0, index)
+              .some(
+                (previous) =>
+                  previous.groupId === group.id &&
+                  previous.alternativeId === alternative.id,
               );
+            const alternativeAdjustment = firstForAlternative
+              ? alternative.priceAdjustment
+              : new Prisma.Decimal(0);
 
-              if (!group || !option) {
-                throw new Error(
-                  `Escolha inválida na composição de ${product.name}.`,
-                );
-              }
+            if (!alternative.surchargeGroup.active || !component.active) {
+              throw new Error(
+                `A opção ${component.name} está inativa e não pode ser vendida.`,
+              );
+            }
 
-              return {
-                groupName: group.name,
-                optionName: option.stockItem.name,
-                stockItemId: option.stockItemId,
-                stockItemName: option.stockItem.name,
-                quantity: option.quantity.mul(selection.quantity ?? 1),
-                unit: option.stockItem.unit,
-              };
-            })
-            : [];
+            return {
+              groupName: `${group.name} — ${alternative.surchargeGroup.name}`,
+              optionName: component.name,
+              stockItemId: component.stockItemId ?? "",
+              stockItemName: component.stockItem?.name ?? component.name,
+              quantity: consumedQuantity,
+              unit: component.stockItem?.unit ?? ("UNIT" as const),
+              unitPrice: alternativeAdjustment.plus(
+                option.surchargeOption.priceSurcharge.mul(selectedCount),
+              ),
+              purchaseCost: (component.stockItem?.purchaseCost ??
+                new Prisma.Decimal(0)).mul(consumedQuantity),
+            };
+          });
+          unitPrice = unitPrice.plus(
+            compositionSelections.reduce(
+              (sum, selection) => sum.plus(selection.unitPrice),
+              new Prisma.Decimal(0),
+            ),
+          );
+          unitCost = product.fixedConsumptions.reduce(
+            (sum, fixed) =>
+              sum.plus(
+                (fixed.componentProduct.stockItem?.purchaseCost ??
+                  new Prisma.Decimal(0)).mul(fixed.quantity),
+              ),
+            new Prisma.Decimal(0),
+          );
+          unitCost = unitCost.plus(
+            compositionSelections.reduce(
+              (sum, selection) => sum.plus(selection.purchaseCost),
+              new Prisma.Decimal(0),
+            ),
+          );
+        }
+
+        const itemTotal = unitPrice.mul(quantity);
+        const totalCost = unitCost.mul(quantity);
 
         return {
           product,
           quantity,
           unitPrice,
+          unitCost,
           itemTotal,
+          totalCost,
           selections,
           compositionSelections,
         };
@@ -706,67 +864,130 @@ export async function finalizeSaleRecord(
             );
           }
 
+          const selectedPriceAlternativeCount =
+            product.comboChoiceGroups.flatMap((group) =>
+              group.kind === "PRICE_VARIANT"
+                ? group.alternatives.filter((alternative) =>
+                    choiceSelections.some(
+                      (selection) =>
+                        selection.groupId === group.id &&
+                        selection.alternativeId === alternative.id &&
+                        (selection.quantity ?? 1) > 0,
+                    ),
+                  )
+                : [],
+            ).length;
+
+          if (selectedPriceAlternativeCount !== 1) {
+            throw new Error(
+              `Selecione exatamente uma alternativa de preço para o combo ${product.name}.`,
+            );
+          }
+
           for (const group of product.comboChoiceGroups) {
             const groupSelections = selections.filter(
               (selection) => selection.groupId === group.id,
             );
-
-            const groupUnits = groupSelections.reduce(
-              (sum, selection) => sum + (selection.quantity ?? 1),
-              0,
+            const knownAlternativeIds = new Set(
+              group.alternatives.map((alternative) => alternative.id),
             );
 
-            if (groupUnits !== 0 && groupUnits !== group.maxSelections) {
-              throw new Error(
-                `A escolha "${group.name}" do combo ${product.name} precisa somar ${group.maxSelections} unidade(s).`,
-              );
-            }
-
-            if (group.minSelections > 0 && groupUnits === 0) {
-              throw new Error(
-                `Selecione as unidades de "${group.name}" do combo ${product.name}.`,
-              );
-            }
-
             if (
-              new Set(groupSelections.map((selection) => selection.optionId))
-                .size !== groupSelections.length
+              groupSelections.some(
+                (selection) =>
+                  !selection.alternativeId ||
+                  !knownAlternativeIds.has(selection.alternativeId),
+              )
             ) {
               throw new Error(
-                `Um mesmo sabor aparece duas vezes em "${group.name}". Some as quantidades em uma única linha.`,
+                `Uma ou mais alternativas não pertencem a "${group.name}" do combo ${product.name}.`,
               );
             }
 
-            for (const selection of groupSelections) {
-              const option = group.options.find(
-                (item) => item.id === selection.optionId,
+            for (const alternative of group.alternatives) {
+              const alternativeSelections = groupSelections.filter(
+                (selection) => selection.alternativeId === alternative.id,
+              );
+              const alternativeUnits = alternativeSelections.reduce(
+                (sum, selection) => sum + (selection.quantity ?? 1),
+                0,
               );
 
-              if (!option) {
+              const minimum =
+                group.kind === "PRICE_VARIANT"
+                  ? alternativeUnits > 0
+                    ? Math.max(1, alternative.minSelections)
+                    : 0
+                  : alternative.minSelections;
+
+              if (
+                alternativeUnits > alternative.maxSelections ||
+                alternativeUnits < minimum
+              ) {
                 throw new Error(
-                  `Opção inválida em "${group.name}" do combo ${product.name}.`,
+                  `A escolha "${alternative.name}" do combo ${product.name} precisa ter entre ${minimum} e ${alternative.maxSelections} unidade(s).`,
+                );
+              }
+
+              if (!alternative.surchargeGroup.active) {
+                throw new Error(
+                  `O grupo de acréscimos "${alternative.name}" do combo ${product.name} está inativo.`,
                 );
               }
 
               if (
-                !option.quantity.isInteger() ||
-                option.quantity.lte(0)
+                new Set(
+                  alternativeSelections.map((selection) => selection.optionId),
+                ).size !== alternativeSelections.length
               ) {
                 throw new Error(
-                  `A quantidade de ${option.componentProduct.name} no combo ${product.name} deve ser um número inteiro positivo.`,
+                  `Um mesmo sabor aparece duas vezes em "${alternative.name}". Some as quantidades em uma única linha.`,
                 );
               }
 
-              if (option.componentProduct.type === "COMBO") {
-                throw new Error("Combos aninhados ainda não são suportados.");
-              }
+              for (const selection of alternativeSelections) {
+                const option = alternative.options.find(
+                  (item) => item.id === selection.optionId,
+                );
 
-              consumeComponent(
-                option.componentProduct,
-                quantity
-                  .mul(option.quantity)
-                  .mul(selection.quantity ?? 1),
-              );
+                if (!option) {
+                  throw new Error(
+                    `Opção inválida em "${alternative.name}" do combo ${product.name}.`,
+                  );
+                }
+
+                if (
+                  !alternative.surchargeGroup.options.some(
+                    (surchargeOption) =>
+                      surchargeOption.productId ===
+                      option.componentProductId,
+                  )
+                ) {
+                  throw new Error(
+                    `A opção ${option.componentProduct.name} não pertence mais ao grupo "${alternative.name}".`,
+                  );
+                }
+
+                if (
+                  !option.quantity.isInteger() ||
+                  option.quantity.lte(0)
+                ) {
+                  throw new Error(
+                    `A quantidade de ${option.componentProduct.name} no combo ${product.name} deve ser um número inteiro positivo.`,
+                  );
+                }
+
+                if (option.componentProduct.type === "COMBO") {
+                  throw new Error("Combos aninhados ainda não são suportados.");
+                }
+
+                consumeComponent(
+                  option.componentProduct,
+                  quantity
+                    .mul(option.quantity)
+                    .mul(selection.quantity ?? 1),
+                );
+              }
             }
           }
 
@@ -784,31 +1005,25 @@ export async function finalizeSaleRecord(
             const groupSelections = selections.filter(
               (selection) => selection.groupId === group.id,
             );
-
             const groupUnits = groupSelections.reduce(
               (sum, selection) => sum + (selection.quantity ?? 1),
               0,
             );
-
-            if (groupUnits < group.minSelections) {
-              throw new Error(
-                `Selecione uma opção para o grupo ${group.name} do produto ${product.name}.`,
-              );
-            }
-
-            if (groupUnits > group.maxSelections) {
-              throw new Error(
-                `O grupo ${group.name} possui opções demais selecionadas.`,
-              );
-            }
-
+            const selectedAlternatives = new Set(
+              groupSelections.map((selection) => selection.alternativeId),
+            );
             if (
-              group.maxSelections > 1 &&
-              groupUnits !== 0 &&
-              groupUnits !== group.maxSelections
+              groupUnits < group.minSelections ||
+              groupUnits > group.maxSelections
             ) {
               throw new Error(
-                `O grupo ${group.name} do produto ${product.name} precisa somar ${group.maxSelections} unidade(s).`,
+                `O grupo ${group.name} do produto ${product.name} precisa ter entre ${group.minSelections} e ${group.maxSelections} seleção(ões).`,
+              );
+            }
+
+            if (selectedAlternatives.size > 1) {
+              throw new Error(
+                `Selecione apenas uma alternativa para o grupo ${group.name} do produto ${product.name}.`,
               );
             }
 
@@ -822,24 +1037,43 @@ export async function finalizeSaleRecord(
             }
 
             return groupSelections.map((selection) => {
-              const option = group.options.find(
+              if (!selection.alternativeId) {
+                throw new Error(
+                  `Selecione uma alternativa para o grupo ${group.name} do produto ${product.name}.`,
+                );
+              }
+
+              const alternative = group.alternatives.find(
+                (item) => item.id === selection.alternativeId,
+              );
+              const option = alternative?.options.find(
                 (item) => item.id === selection.optionId,
               );
 
-              if (!option) {
+              if (!alternative || !option) {
                 throw new Error(
                   `Opção inválida no grupo ${group.name}.`,
                 );
               }
 
-              if (!option.quantity.isInteger() || option.quantity.lte(0)) {
+              if (
+                !alternative.surchargeGroup.active ||
+                !option.surchargeOption.product.active
+              ) {
                 throw new Error(
-                  `A quantidade da opção ${option.stockItem.name} na composição do produto ${product.name} deve ser um número inteiro positivo.`,
+                  `A opção selecionada no grupo ${group.name} está inativa.`,
+                );
+              }
+
+              if (option.quantity.lte(0)) {
+                throw new Error(
+                  `A quantidade da opção ${option.surchargeOption.product.name} na composição do produto ${product.name} deve ser positiva.`,
                 );
               }
 
               return {
                 group,
+                alternative,
                 option,
                 selection,
               };
@@ -851,20 +1085,48 @@ export async function finalizeSaleRecord(
           }
 
           for (const { option, selection } of selectedOptions) {
+            const component = option.surchargeOption.product;
+            const stockItem = component.stockItem;
+
+            if (!stockItem || !stockItem.active) {
+              throw new Error(
+                `O estoque vinculado a ${component.name} está inativo ou não configurado.`,
+              );
+            }
+
             addConsumption(
-              option.stockItemId,
+              stockItem.id,
               null,
-              quantity.mul(option.quantity).mul(selection.quantity ?? 1),
-              option.stockItem.unit,
-              option.stockItem.name,
+              quantity
+                .mul(
+                  stockItem.unit === "UNIT"
+                    ? new Prisma.Decimal(1)
+                    : option.quantity,
+                )
+                .mul(selection.quantity ?? 1),
+              stockItem.unit,
+              stockItem.name,
+              component.stockPackagingId ? undefined : component.id,
             );
           }
 
           for (const fixed of product.fixedConsumptions) {
-            consumeComponent(
-              fixed.componentProduct,
+            const component = fixed.componentProduct;
+            if (!component.stockItem) {
+              throw new Error(
+                `O insumo fixo ${component.name} não possui vínculo com o estoque.`,
+              );
+            }
+
+            addConsumption(
+              component.stockItem.id,
+              null,
               quantity.mul(fixed.quantity),
-              { allowInactive: true },
+              component.stockItem.unit,
+              component.stockItem.name,
+              component.stockPackagingId
+                ? undefined
+                : component.id,
             );
           }
 
@@ -903,12 +1165,23 @@ export async function finalizeSaleRecord(
       }
 
       function consumeComponent(
-        component: (typeof products)[number]["comboItems"][number]["componentProduct"],
+        component: {
+          id: string;
+          name: string;
+          type: string;
+          active: boolean;
+          stockItemId: string | null;
+          stockPackagingId: string | null;
+          stockItem: {
+            id: string;
+            name: string;
+            active: boolean;
+            unit: "UNIT" | "ML" | "GRAM";
+          } | null;
+        },
         quantity: Prisma.Decimal,
-        options: { allowInactive?: boolean } = {},
       ) {
-
-        if (!component.active && !options.allowInactive) {
+        if (!component.active) {
           throw new Error(
             `O componente ${component.name} está inativo e não pode ser vendido.`,
           );
@@ -916,8 +1189,7 @@ export async function finalizeSaleRecord(
 
         if (
           component.stockItem &&
-          !component.stockItem.active &&
-          !options.allowInactive
+          !component.stockItem.active
         ) {
           throw new Error(
             `O estoque vinculado ao componente ${component.name} está inativo.`,
@@ -1363,6 +1635,8 @@ export async function finalizeSaleRecord(
               quantity: item.quantity,
               unitPrice: item.unitPrice,
               total: item.itemTotal,
+              unitCost: item.unitCost,
+              totalCost: item.totalCost,
 
               compositionSelections:
                 item.compositionSelections.length > 0

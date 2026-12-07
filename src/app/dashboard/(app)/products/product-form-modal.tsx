@@ -57,6 +57,7 @@ export function ProductFormModal({
   const [formKey, setFormKey] = useState(0);
   const [categoryName, setCategoryName] = useState("");
   const [isCreatingCategory, startCategoryTransition] = useTransition();
+  const [selectedType, setSelectedType] = useState("STANDARD");
   const isApproval = mode === "approval";
   const isEditingExisting = Boolean(productId) && !isApproval;
   const showInitialQuantities = !isEditingExisting;
@@ -85,6 +86,7 @@ export function ProductFormModal({
         }
 
         setEditData(result);
+        setSelectedType(result.product.type);
         setFormKey((current) => current + 1);
         setIsLoading(false);
         return;
@@ -99,6 +101,7 @@ export function ProductFormModal({
       const result = await getProductFormDataAction();
       if (cancelled) return;
 
+      setSelectedType("STANDARD");
       setNewData(result);
       setFormKey((current) => current + 1);
       setIsLoading(false);
@@ -297,12 +300,13 @@ export function ProductFormModal({
             </div>
 
             <ProductTypeFields
-              stockItems={formOptions.stockItems}
               products={formOptions.comboProducts}
+              surchargeGroups={formOptions.surchargeGroups}
               packagingChildProducts={formOptions.packagingChildProducts}
               packagingParentProducts={formOptions.packagingParentProducts}
               showInitialQuantities={showInitialQuantities}
               excludeProductId={product?.id}
+              onTypeChange={setSelectedType}
               initial={
                 product
                   ? {
@@ -338,27 +342,52 @@ export function ProductFormModal({
               }
             />
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="text-sm font-medium">
-                Preço de venda (R$) *
-                <CurrencyFormField
-                  name="salePrice"
-                  required
-                  defaultValue={product?.salePrice ?? ""}
-                  className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                />
-              </label>
+            {selectedType === "STANDARD" || selectedType === "SUPPLY" ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="text-sm font-medium">
+                  Preço de venda (R$) *
+                  <CurrencyFormField
+                    name="salePrice"
+                    required
+                    defaultValue={product?.salePrice ?? ""}
+                    className="mt-2 w-full rounded-lg border border-slate-300 p-3"
+                  />
+                </label>
 
-              <label className="text-sm font-medium">
-                Custo de compra (R$)
-                <CurrencyFormField
-                  name="purchaseCost"
-                  allowZero
-                  defaultValue={product?.purchaseCost ?? "0"}
-                  className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-                />
-              </label>
-            </div>
+                <label className="text-sm font-medium">
+                  Custo de compra (R$)
+                  <CurrencyFormField
+                    name="purchaseCost"
+                    allowZero
+                    defaultValue={product?.purchaseCost ?? "0"}
+                    className="mt-2 w-full rounded-lg border border-slate-300 p-3"
+                  />
+                </label>
+              </div>
+            ) : selectedType === "FRACTIONAL" ||
+              selectedType === "COMBO" ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="text-sm font-medium">
+                  Preço-base de venda (R$) *
+                  <CurrencyFormField
+                    name="salePrice"
+                    required
+                    defaultValue={product?.salePrice ?? ""}
+                    className="mt-2 w-full rounded-lg border border-slate-300 p-3"
+                  />
+                </label>
+                <p className="self-end text-sm text-slate-500">
+                  O preço final será calculado com os acréscimos das opções
+                  escolhidas no PDV.
+                </p>
+                <input type="hidden" name="purchaseCost" value="0" />
+              </div>
+            ) : (
+              <>
+                <input type="hidden" name="salePrice" value="0" />
+                <input type="hidden" name="purchaseCost" value="0" />
+              </>
+            )}
 
             <div>
               <p className="text-sm font-medium">Nova categoria</p>

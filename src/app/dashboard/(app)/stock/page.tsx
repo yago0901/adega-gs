@@ -48,9 +48,17 @@ async function StockContent() {
   ]);
 
   const stockItems = products
-    .filter((product) => product.stockItem !== null)
     .map((product) => {
-      const stockItem = product.stockItem!;
+      const stockItem = product.stockItem;
+      if (!stockItem) {
+        return {
+          id: product.id,
+          totalValue: 0,
+          isLow:
+            product.type !== "FRACTIONAL" &&
+            product.type !== "COMBO",
+        };
+      }
       const packaging = product.stockPackaging;
       const childProduct = product.packagingChildProduct;
 

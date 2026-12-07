@@ -19,19 +19,47 @@ export type PosProductListItem = {
   unit: string;
   stock: string;
   canOpenFromPackaging: boolean;
+  fractionalVariations: {
+    selectedOptionIds: string[];
+    salePrice: string;
+    purchaseCost: string;
+  }[];
   composition: {
     groups: {
       id: string;
       name: string;
+      kind: "NORMAL" | "BASE" | "PRICE_VARIANT" | "ADD_ON";
+      pricingKey?: string;
       required: boolean;
+      minQuantity: number;
       maxQuantity?: number;
-      options: {
+      salePrice?: string;
+      purchaseCost?: string;
+      alternatives?: {
+        id: string;
+        name: string;
+        priceAdjustment: string;
+        required: boolean;
+        minQuantity: number;
+        maxQuantity: number;
+        options: {
+          id: string;
+          stockItemId: string;
+          name: string;
+          unit: string;
+          quantity: string;
+          available: string;
+          priceSurcharge: string;
+        }[];
+      }[];
+      options?: {
         id: string;
         stockItemId: string;
         name: string;
         unit: string;
         quantity: string;
         available: string;
+        priceSurcharge: string;
       }[];
     }[];
   } | null;
@@ -41,6 +69,11 @@ const productInclude = {
   stockItem: {
     include: {
       balance: true,
+      packagings: {
+        include: {
+          balance: true,
+        },
+      },
     },
   },
   stockPackaging: {
@@ -72,40 +105,61 @@ const productInclude = {
               },
             },
           },
-        },
-      },
-    },
-  },
-  comboItems: {
-    include: {
-      componentProduct: {
-        include: {
-          stockItem: {
-            include: {
-              balance: true,
+          alternatives: {
+            orderBy: {
+              position: "asc" as const,
             },
-          },
-          stockPackaging: {
             include: {
-              balance: true,
-            },
-          },
-          composition: {
-            include: {
-              groups: {
-                orderBy: {
-                  position: "asc" as const,
-                },
+              surchargeGroup: {
                 include: {
                   options: {
                     orderBy: {
                       position: "asc" as const,
                     },
                     include: {
-                      stockItem: {
+                      product: {
                         include: {
-                          balance: true,
-                          packagings: {
+                          stockItem: {
+                            include: {
+                              balance: true,
+                              packagings: {
+                                include: {
+                                  balance: true,
+                                },
+                              },
+                            },
+                          },
+                          stockPackaging: {
+                            include: {
+                              balance: true,
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+              options: {
+                orderBy: {
+                  position: "asc" as const,
+                },
+                include: {
+                  surchargeOption: {
+                    include: {
+                      product: {
+                        include: {
+                          stockItem: {
+                            include: {
+                              balance: true,
+                              packagings: {
+                                include: {
+                                  balance: true,
+                                },
+                              },
+                            },
+                          },
+                          stockPackaging: {
                             include: {
                               balance: true,
                             },
@@ -122,26 +176,61 @@ const productInclude = {
       },
     },
   },
+  fractionalVariations: {
+    orderBy: {
+      position: "asc" as const,
+    },
+  },
+  comboItems: {
+    include: {
+      componentProduct: {
+        include: {
+          stockItem: {
+            include: {
+              balance: true,
+            },
+          },
+          stockPackaging: {
+            include: {
+              balance: true,
+            },
+          },
+        },
+      },
+    },
+  },
   comboChoiceGroups: {
     orderBy: {
       position: "asc" as const,
     },
     include: {
-      options: {
+      alternatives: {
         orderBy: {
           position: "asc" as const,
         },
         include: {
-          componentProduct: {
+          surchargeGroup: {
             include: {
-              stockItem: {
+              options: true,
+            },
+          },
+          options: {
+            orderBy: {
+              position: "asc" as const,
+            },
+            include: {
+              componentProduct: {
                 include: {
-                  balance: true,
-                },
-              },
-              stockPackaging: {
-                include: {
-                  balance: true,
+                  stockItem: {
+                    include: {
+                      balance: true,
+                    },
+                  },
+                  stockPackaging: {
+                    include: {
+                      balance: true,
+                    },
+                  },
                 },
               },
             },
@@ -157,6 +246,11 @@ const productInclude = {
           stockItem: {
             include: {
               balance: true,
+              packagings: {
+                include: {
+                  balance: true,
+                },
+              },
             },
           },
           stockPackaging: {
@@ -189,8 +283,8 @@ type ProductWithRelations = Prisma.ProductGetPayload<{
 }>;
 
 function getDirectStock(
-  stockItem: ProductWithRelations["stockItem"],
-  stockPackaging: ProductWithRelations["stockPackaging"],
+  stockItem: { balance: { quantity: Prisma.Decimal } | null } | null,
+  stockPackaging: { balance: { quantity: Prisma.Decimal } | null } | null,
 ) {
   if (stockPackaging) {
     return Number(stockPackaging.balance?.quantity.toString() ?? 0);
@@ -225,53 +319,60 @@ function getStockItemSaleQuantity(stockItem: StockItemForSaleQuantity) {
   return openBalance + closedVolume;
 }
 
-function getOptionAvailability(
-  option: NonNullable<
-    ProductWithRelations["composition"]
-  >["groups"][number]["options"][number],
-) {
-  const required = Number(option.quantity.toString());
-  const available = getStockItemSaleQuantity(option.stockItem);
-
-  if (required <= 0) return 0;
-
-  return Math.max(0, Math.floor(available / required));
-}
-
 function getCompositionAvailability(
   groups: NonNullable<ProductWithRelations["composition"]>["groups"],
 ) {
   const requiredGroups = groups.filter((group) => group.minSelections > 0);
 
-  if (requiredGroups.length === 0) return 0;
+  if (requiredGroups.length === 0) return Number.POSITIVE_INFINITY;
 
-  const groupAvailabilities = requiredGroups.map((group) => {
-    if (group.options.length === 0) return 0;
-
-    if (group.maxSelections > 1) {
-      const totalUnits = group.options.reduce(
-        (sum, option) => sum + getOptionAvailability(option),
+  return Math.min(
+    ...requiredGroups.map((group) => {
+      return Math.max(
         0,
+        ...group.alternatives
+          .filter((alternative) => alternative.surchargeGroup.active)
+          .map((alternative) => {
+          const totalAvailableSelections = alternative.options.reduce(
+            (sum, option) => {
+              const required = Number(option.quantity.toString());
+              const stockItem = option.surchargeOption.product.stockItem;
+
+              return required > 0 && stockItem && option.surchargeOption.product.active
+                && stockItem.active
+                ? sum +
+                    Math.floor(
+                      getStockItemSaleQuantity(stockItem) / required,
+                    )
+                : sum;
+            },
+            0,
+          );
+
+          return Math.floor(
+            totalAvailableSelections / Math.max(1, group.maxSelections),
+          );
+        }),
       );
-
-      return Math.floor(totalUnits / group.maxSelections);
-    }
-
-    return Math.max(...group.options.map(getOptionAvailability));
-  });
-
-  return Math.min(...groupAvailabilities);
+    }),
+  );
 }
 
 type ComboChoiceOptionWithRelations =
-  ProductWithRelations["comboChoiceGroups"][number]["options"][number];
+  ProductWithRelations["comboChoiceGroups"][number]["alternatives"][number]["options"][number];
 
 function getComboChoiceOptionAvailability(
   option: ComboChoiceOptionWithRelations,
 ) {
   const required = Number(option.quantity.toString());
 
-  if (required <= 0) return 0;
+  if (
+    required <= 0 ||
+    !option.componentProduct.active ||
+    !option.componentProduct.stockItem?.active ||
+    (option.componentProduct.stockPackaging &&
+      !option.componentProduct.stockPackaging.balance)
+  ) return 0;
 
   const available = getDirectStock(
     option.componentProduct.stockItem,
@@ -281,22 +382,38 @@ function getComboChoiceOptionAvailability(
   return Math.max(0, Math.floor(available / required));
 }
 
-function getComboChoiceGroupLimit(
-  group: ProductWithRelations["comboChoiceGroups"][number],
+function getSurchargePrice(
+  options: {
+    productId: string;
+    priceSurcharge: Prisma.Decimal;
+  }[],
+  productId: string,
 ) {
-  if (group.options.length === 0 || group.maxSelections <= 0) return 0;
+  return (
+    options.find((option) => option.productId === productId)?.priceSurcharge ??
+    new Prisma.Decimal(0)
+  ).toString();
+}
 
-  const totalAvailable = group.options.reduce(
-    (sum, option) =>
-      sum +
-      getDirectStock(
-        option.componentProduct.stockItem,
-        option.componentProduct.stockPackaging,
-      ),
+function getComboChoiceAlternativeLimit(
+  alternative: ProductWithRelations["comboChoiceGroups"][number]["alternatives"][number],
+) {
+  if (
+    !alternative.surchargeGroup.active ||
+    alternative.options.length === 0 ||
+    alternative.maxSelections <= 0
+  ) {
+    return 0;
+  }
+
+  const totalAvailable = alternative.options.reduce(
+    (sum, option) => sum + getComboChoiceOptionAvailability(option),
     0,
   );
 
-  return Math.floor(totalAvailable / group.maxSelections);
+  return Math.floor(
+    totalAvailable / Math.max(1, alternative.minSelections),
+  );
 }
 
 function formatComboChoiceGroups(
@@ -308,18 +425,42 @@ function formatComboChoiceGroups(
     groups: groups.map((group) => ({
       id: group.id,
       name: group.name,
-      required: group.minSelections > 0,
-      maxQuantity: group.maxSelections,
-      options: group.options.map((option) => ({
-        id: option.id,
-        stockItemId: option.componentProduct.stockItemId ?? "",
-        name: option.componentProduct.name,
-        unit: option.componentProduct.stockPackaging
-          ? "UNIT"
-          : (option.componentProduct.stockItem?.unit ?? "UNIT"),
-        quantity: "1",
-        available: String(getComboChoiceOptionAvailability(option)),
-      })),
+      kind: group.kind,
+      required: false,
+      minQuantity: 0,
+      alternatives: group.alternatives
+        .filter((alternative) => alternative.surchargeGroup.active)
+        .map((alternative) => ({
+          id: alternative.id,
+          name: alternative.name,
+          priceAdjustment: alternative.priceAdjustment.toString(),
+          required: alternative.minSelections > 0,
+          minQuantity:
+            group.kind === "PRICE_VARIANT"
+              ? Math.max(1, alternative.minSelections)
+              : alternative.minSelections,
+          maxQuantity: alternative.maxSelections,
+          options: alternative.options
+            .filter(
+              (option) =>
+                option.componentProduct.active &&
+                option.componentProduct.stockItem?.active,
+            )
+            .map((option) => ({
+              id: option.id,
+              stockItemId: option.componentProduct.stockItemId ?? "",
+              name: option.componentProduct.name,
+              unit: option.componentProduct.stockPackaging
+                ? "UNIT"
+                : (option.componentProduct.stockItem?.unit ?? "UNIT"),
+              quantity: option.quantity.toString(),
+              available: String(getComboChoiceOptionAvailability(option)),
+              priceSurcharge: getSurchargePrice(
+                alternative.surchargeGroup.options,
+                option.componentProductId,
+              ),
+            })),
+        })),
     })),
   };
 }
@@ -335,17 +476,38 @@ function formatPosProduct(product: ProductWithRelations): PosProductListItem {
 
         if (required <= 0) return 0;
 
-        return Math.floor(
-          getDirectStock(
-            item.componentProduct.stockItem,
-            item.componentProduct.stockPackaging,
-          ) / required,
-        );
+        const stockItem = item.componentProduct.stockItem;
+        const available =
+          stockItem?.unit === "ML"
+            ? getStockItemSaleQuantity(stockItem)
+            : getDirectStock(
+                stockItem,
+                item.componentProduct.stockPackaging,
+              );
+
+        return Math.floor(available / required);
       }),
     ];
 
-    stock = Math.max(0, Math.min(...limits));
+    const availableLimit = Math.min(...limits);
+    stock = Number.isFinite(availableLimit)
+      ? Math.max(0, Math.floor(availableLimit))
+      : 0;
   } else if (product.type === "COMBO") {
+    const priceVariantGroups = product.comboChoiceGroups.filter(
+      (group) => group.kind === "PRICE_VARIANT",
+    );
+    const requiredAddOnAlternatives = product.comboChoiceGroups
+      .filter((group) => group.kind === "ADD_ON")
+      .flatMap((group) =>
+        group.alternatives.filter((alternative) => alternative.minSelections > 0),
+      );
+    const priceVariantLimit = Math.max(
+      0,
+      ...priceVariantGroups.map((group) =>
+        Math.max(0, ...group.alternatives.map(getComboChoiceAlternativeLimit)),
+      ),
+    );
     const limits = [
       ...product.comboItems.map((item) => {
         const component = item.componentProduct;
@@ -356,19 +518,13 @@ function formatPosProduct(product: ProductWithRelations): PosProductListItem {
 
         const available =
           component.type === "FRACTIONAL"
-            ? getCompositionAvailability(
-                component.composition?.groups ?? [],
-              )
-            : getDirectStock(
-                component.stockItem,
-                component.stockPackaging,
-              );
+            ? 0
+            : getDirectStock(component.stockItem, component.stockPackaging);
 
         return available / required;
       }),
-      ...product.comboChoiceGroups
-        .filter((group) => group.minSelections > 0)
-        .map(getComboChoiceGroupLimit),
+      ...(priceVariantGroups.length > 0 ? [priceVariantLimit] : []),
+      ...requiredAddOnAlternatives.map(getComboChoiceAlternativeLimit),
     ];
 
     if (limits.length > 0) {
@@ -387,6 +543,15 @@ function formatPosProduct(product: ProductWithRelations): PosProductListItem {
     salePrice: product.salePrice.toString(),
     unit: "UNIT",
     stock: String(stock),
+    fractionalVariations: product.fractionalVariations.map((variation) => ({
+      selectedOptionIds: Array.isArray(variation.selectedOptionIds)
+        ? variation.selectedOptionIds.filter(
+            (optionId): optionId is string => typeof optionId === "string",
+          )
+        : [],
+      salePrice: variation.salePrice.toString(),
+      purchaseCost: variation.purchaseCost.toString(),
+    })),
     canOpenFromPackaging:
       !product.stockPackaging &&
       product.packagingParentProducts.some(
@@ -401,15 +566,65 @@ function formatPosProduct(product: ProductWithRelations): PosProductListItem {
           groups: product.composition.groups.map((group) => ({
             id: group.id,
             name: group.name,
-            required: group.minSelections > 0,
+            kind: group.kind,
+            pricingKey: group.pricingKey,
+            required:
+              group.minSelections > 0,
+            minQuantity: group.minSelections,
             maxQuantity: group.maxSelections,
+            alternatives: group.alternatives
+              .filter((alternative) => alternative.surchargeGroup.active)
+              .map((alternative) => ({
+              id: alternative.id,
+              name: alternative.surchargeGroup.name,
+              priceAdjustment: alternative.priceAdjustment.toString(),
+              required: group.minSelections > 0,
+              minQuantity: group.minSelections,
+              maxQuantity: group.maxSelections,
+              options: alternative.options
+                .filter(
+                  (option) =>
+                    option.surchargeOption.product.active &&
+                    option.surchargeOption.product.stockItem?.active,
+                )
+                .map((option) => {
+                const product = option.surchargeOption.product;
+                const required =
+                  product.stockItem?.unit === "UNIT"
+                    ? 1
+                    : Number(option.quantity.toString());
+                const stockQuantity = product.stockItem
+                  ? getStockItemSaleQuantity(product.stockItem)
+                  : 0;
+
+                return {
+                  id: option.id,
+                  stockItemId: product.stockItemId ?? "",
+                  name: product.name,
+                  unit: product.stockItem?.unit ?? "UNIT",
+                  quantity: required.toString(),
+                  available:
+                    required > 0
+                      ? String(
+                          Math.max(
+                            0,
+                            Math.floor(stockQuantity / required),
+                          ),
+                        )
+                      : "0",
+                  priceSurcharge:
+                    option.surchargeOption.priceSurcharge.toString(),
+                };
+                }),
+              })),
             options: group.options.map((option) => ({
               id: option.id,
               stockItemId: option.stockItemId,
               name: option.stockItem.name,
               unit: option.stockItem.unit,
               quantity: option.quantity.toString(),
-              available: String(getOptionAvailability(option)),
+              available: "0",
+              priceSurcharge: "0",
             })),
           })),
         }

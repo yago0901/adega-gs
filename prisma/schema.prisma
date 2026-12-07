@@ -38,6 +38,18 @@ enum StockUnit {
   GRAM
 }
 
+enum CompositionGroupKind {
+  NORMAL
+  BASE
+  PRICE_VARIANT
+  ADD_ON
+}
+
+enum ComboChoiceGroupKind {
+  PRICE_VARIANT
+  ADD_ON
+}
+
 enum StockMovementType {
   INITIAL
   PURCHASE
@@ -208,14 +220,16 @@ model Product {
   packagingParentProducts Product[] @relation("ProductPackagingChild")
   packagingChildQuantity  Decimal?  @db.Decimal(12, 3)
 
-  composition        ProductComposition?
-  comboItems         ComboItem[]         @relation("ComboProduct")
-  includedInCombos   ComboItem[]         @relation("ComponentProduct")
-  comboChoiceGroups  ComboChoiceGroup[]  @relation("ComboChoiceGroupProduct")
-  comboChoiceOptions ComboChoiceOption[] @relation("ComboChoiceOptionProduct")
-  fixedConsumptions  ProductFixedConsumption[] @relation("ProductFixedConsumptionProduct")
-  fixedConsumedIn    ProductFixedConsumption[] @relation("ProductFixedConsumptionComponent")
-  saleItems          SaleItem[]
+  composition          ProductComposition?
+  comboItems           ComboItem[]               @relation("ComboProduct")
+  includedInCombos     ComboItem[]               @relation("ComponentProduct")
+  comboChoiceGroups    ComboChoiceGroup[]        @relation("ComboChoiceGroupProduct")
+  comboChoiceOptions   ComboChoiceOption[]       @relation("ComboChoiceOptionProduct")
+  surchargeOptions     ProductSurchargeOption[]
+  fixedConsumptions    ProductFixedConsumption[] @relation("ProductFixedConsumptionProduct")
+  fixedConsumedIn      ProductFixedConsumption[] @relation("ProductFixedConsumptionComponent")
+  fractionalVariations FractionalVariation[]
+  saleItems            SaleItem[]
 
   @@index([name])
   @@index([categoryId])
@@ -307,17 +321,21 @@ model ProductFixedConsumption {
 }
 
 model CompositionGroup {
-  id            String @id @default(cuid())
+  id            String               @id @default(cuid())
   name          String
-  minSelections Int    @default(1)
-  maxSelections Int    @default(1)
-  position      Int    @default(0)
+  kind          CompositionGroupKind @default(NORMAL)
+  pricingKey    String               @default(cuid())
+  minSelections Int                  @default(1)
+  maxSelections Int                  @default(1)
+  position      Int                  @default(0)
 
   compositionId String
   composition   ProductComposition @relation(fields: [compositionId], references: [id], onDelete: Cascade)
 
-  options CompositionOption[]
+  options       CompositionOption[]
+  alternatives  CompositionAlternative[]
 
+  @@unique([compositionId, pricingKey])
   @@index([compositionId])
 }
 
@@ -336,6 +354,54 @@ model CompositionOption {
   @@index([stockItemId])
 }
 
+model CompositionAlternative {
+  id              String  @id @default(cuid())
+  priceAdjustment Decimal @default(0) @db.Decimal(12, 2)
+  position        Int     @default(0)
+
+  groupId String
+  group   CompositionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  surchargeGroupId String
+  surchargeGroup   ProductSurchargeGroup @relation(fields: [surchargeGroupId], references: [id], onDelete: Restrict)
+
+  options CompositionAlternativeOption[]
+
+  @@unique([groupId, surchargeGroupId])
+  @@index([groupId])
+  @@index([surchargeGroupId])
+}
+
+model CompositionAlternativeOption {
+  id       String  @id @default(cuid())
+  quantity Decimal @db.Decimal(12, 3)
+  position Int     @default(0)
+
+  alternativeId String
+  alternative   CompositionAlternative @relation(fields: [alternativeId], references: [id], onDelete: Cascade)
+
+  surchargeOptionId String
+  surchargeOption   ProductSurchargeOption @relation(fields: [surchargeOptionId], references: [id], onDelete: Restrict)
+
+  @@unique([alternativeId, surchargeOptionId])
+  @@index([surchargeOptionId])
+}
+
+model FractionalVariation {
+  id                String  @id @default(cuid())
+  selectionKey      String
+  selectedOptionIds Json
+  salePrice         Decimal @db.Decimal(12, 2)
+  purchaseCost      Decimal @db.Decimal(12, 2)
+  position          Int     @default(0)
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, selectionKey])
+  @@index([productId])
+}
+
 model ComboItem {
   id       String  @id @default(cuid())
   quantity Decimal @db.Decimal(12, 3)
@@ -350,18 +416,39 @@ model ComboItem {
 }
 
 model ComboChoiceGroup {
-  id            String @id @default(cuid())
-  name          String
-  minSelections Int    @default(1)
-  maxSelections Int    @default(1)
-  position      Int    @default(0)
+  id       String               @id @default(cuid())
+  name     String
+  kind     ComboChoiceGroupKind
+  position Int                  @default(0)
 
   comboProductId String
   comboProduct   Product @relation("ComboChoiceGroupProduct", fields: [comboProductId], references: [id], onDelete: Cascade)
 
-  options ComboChoiceOption[]
+  alternatives ComboChoiceAlternative[]
 
   @@index([comboProductId])
+}
+
+model ComboChoiceAlternative {
+  id              String  @id @default(cuid())
+  name            String
+  salePrice       Decimal @default(0) @db.Decimal(12, 2)
+  purchaseCost    Decimal @default(0) @db.Decimal(12, 2)
+  minSelections   Int     @default(0)
+  maxSelections   Int     @default(1)
+  position        Int     @default(0)
+  priceAdjustment Decimal @default(0) @db.Decimal(12, 2)
+
+  choiceGroupId String
+  choiceGroup   ComboChoiceGroup @relation(fields: [choiceGroupId], references: [id], onDelete: Cascade)
+
+  surchargeGroupId String
+  surchargeGroup   ProductSurchargeGroup @relation(fields: [surchargeGroupId], references: [id], onDelete: Restrict)
+
+  options ComboChoiceOption[]
+
+  @@index([choiceGroupId])
+  @@index([surchargeGroupId])
 }
 
 model ComboChoiceOption {
@@ -369,14 +456,45 @@ model ComboChoiceOption {
   quantity Decimal @db.Decimal(12, 3)
   position Int     @default(0)
 
-  groupId String
-  group   ComboChoiceGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  alternativeId String
+  alternative   ComboChoiceAlternative @relation(fields: [alternativeId], references: [id], onDelete: Cascade)
 
   componentProductId String
   componentProduct   Product @relation("ComboChoiceOptionProduct", fields: [componentProductId], references: [id])
 
-  @@unique([groupId, componentProductId])
+  @@unique([alternativeId, componentProductId])
   @@index([componentProductId])
+}
+
+model ProductSurchargeGroup {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  options                 ProductSurchargeOption[]
+  comboChoiceAlternatives ComboChoiceAlternative[]
+  compositionAlternatives CompositionAlternative[]
+
+  @@index([active, name])
+}
+
+model ProductSurchargeOption {
+  id             String  @id @default(cuid())
+  priceSurcharge Decimal @default(0) @db.Decimal(12, 2)
+  position       Int     @default(0)
+
+  groupId String
+  group   ProductSurchargeGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  compositionOptions CompositionAlternativeOption[]
+
+  @@unique([groupId, productId])
+  @@index([productId])
 }
 
 model StockMovement {
@@ -458,6 +576,8 @@ model SaleItem {
   quantity    Decimal   @db.Decimal(12, 3)
   unitPrice   Decimal   @db.Decimal(12, 2)
   total       Decimal   @db.Decimal(12, 2)
+  unitCost    Decimal   @default(0) @db.Decimal(12, 2)
+  totalCost   Decimal   @default(0) @db.Decimal(12, 2)
 
   compositionSelections SaleItemCompositionSelection[]
 
@@ -479,8 +599,10 @@ model SaleItemCompositionSelection {
   stockItemId   String
   stockItemName String
 
-  quantity Decimal   @db.Decimal(12, 3)
-  unit     StockUnit
+  quantity     Decimal   @db.Decimal(12, 3)
+  unit         StockUnit
+  unitPrice    Decimal   @default(0) @db.Decimal(12, 2)
+  purchaseCost Decimal   @default(0) @db.Decimal(12, 2)
 
   saleItemId String
   saleItem   SaleItem @relation(fields: [saleItemId], references: [id], onDelete: Cascade)
