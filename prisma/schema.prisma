@@ -215,10 +215,8 @@ model Product {
   stockPackagingId String?
   stockPackaging   StockPackaging? @relation(fields: [stockPackagingId], references: [id])
 
-  packagingChildProductId String?   @unique
-  packagingChildProduct   Product?  @relation("ProductPackagingChild", fields: [packagingChildProductId], references: [id], onDelete: Restrict)
-  packagingParentProducts Product[] @relation("ProductPackagingChild")
-  packagingChildQuantity  Decimal?  @db.Decimal(12, 3)
+  packagingConversionsAsParent ProductPackagingConversion[] @relation("PackagingConversionParent")
+  packagingConversionsAsChild  ProductPackagingConversion[] @relation("PackagingConversionChild")
 
   composition          ProductComposition?
   comboItems           ComboItem[]               @relation("ComboProduct")
@@ -235,8 +233,18 @@ model Product {
   @@index([categoryId])
   @@index([stockItemId])
   @@index([stockPackagingId])
-  @@index([packagingChildProductId])
   @@index([isDraft, active])
+}
+
+model ProductPackagingConversion {
+  parentProductId String  @id
+  childProductId  String
+  quantity        Decimal @db.Decimal(12, 3)
+
+  parentProduct Product @relation("PackagingConversionParent", fields: [parentProductId], references: [id], onDelete: Cascade)
+  childProduct  Product @relation("PackagingConversionChild", fields: [childProductId], references: [id], onDelete: Restrict)
+
+  @@index([childProductId])
 }
 
 model StockItem {

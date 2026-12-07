@@ -13,34 +13,49 @@ type Props = {
   isSelfPackaging: boolean;
   products: ProductOption[];
   excludeProductId?: string;
-  initialParentProductId: string;
-  initialParentQuantity: string;
+  initialSources: {
+    parentProductId: string;
+    parentProductName: string;
+    quantity: string;
+  }[];
   initialChildProductId: string;
   initialChildQuantity: string;
 };
+
+type PackagingSource = Props["initialSources"][number] & { id: number };
 
 export function EditPackagingFields({
   isSelfPackaging,
   products,
   excludeProductId,
-  initialParentProductId,
-  initialParentQuantity,
+  initialSources,
   initialChildProductId,
   initialChildQuantity,
 }: Props) {
-  const [parentProductId, setParentProductId] = useState(
-    initialParentProductId,
+  const [sources, setSources] = useState<PackagingSource[]>(() =>
+    initialSources.map((source, index) => ({ id: index, ...source })),
   );
-  const [parentQuantity, setParentQuantity] = useState(initialParentQuantity);
 
   const [childProductId, setChildProductId] = useState(initialChildProductId);
   const [childQuantity, setChildQuantity] = useState(initialChildQuantity);
 
   const packagingMode = isSelfPackaging
     ? "SELF"
-    : parentProductId || childProductId
+    : sources.some((source) => source.parentProductId) || childProductId
       ? "CHILD"
       : "NONE";
+
+  function addSource() {
+    setSources((current) => [
+      ...current,
+      {
+        id: Date.now(),
+        parentProductId: "",
+        parentProductName: "",
+        quantity: "",
+      },
+    ]);
+  }
 
   if (isSelfPackaging) {
     return (
@@ -66,38 +81,84 @@ export function EditPackagingFields({
 
       <div className="mt-4 space-y-4">
         <div>
-          <SearchableProductSelect
-            name="packagingParentProductId"
-            label="Produto de origem"
-            kind="packaging-parent"
-            value={parentProductId}
-            excludeProductId={excludeProductId}
-            initialLabel={
-              products.find((item) => item.id === parentProductId)?.name ?? ""
-            }
-            emptyOptionLabel="Nenhum produto de origem"
-            placeholder="Digite para buscar o produto de origem..."
-            onChange={(next) => {
-              setParentProductId(next);
-              if (!next) setParentQuantity("");
-            }}
-          />
-
-          {parentProductId ? (
-            <label className="mt-3 block text-sm font-medium">
-              Quantidade gerada pelo produto de origem
-              <input
-                name="packagingParentQuantity"
-                type="number"
-                min="0.001"
-                step="0.001"
-                required
-                value={parentQuantity}
-                onChange={(event) => setParentQuantity(event.target.value)}
-                className="mt-2 w-full rounded-lg border border-slate-300 p-3"
-              />
-            </label>
-          ) : null}
+          <p className="text-sm font-medium">Origens deste produto</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Cada embalagem de origem pode gerar uma quantidade diferente.
+          </p>
+          <div className="mt-3 space-y-3">
+            {sources.map((source, index) => (
+              <div key={source.id} className="rounded-lg border p-3">
+                <SearchableProductSelect
+                  name="packagingParentProductId"
+                  label={`Produto de origem ${index + 1}`}
+                  kind="packaging-parent"
+                  value={source.parentProductId}
+                  excludeProductId={excludeProductId}
+                  initialLabel={
+                    products.find(
+                      (item) => item.id === source.parentProductId,
+                    )?.name ?? source.parentProductName
+                  }
+                  emptyOptionLabel="Selecione um produto de origem"
+                  placeholder="Digite para buscar o produto de origem..."
+                  onChange={(next) => {
+                    const selected = products.find((item) => item.id === next);
+                    setSources((current) =>
+                      current.map((item) =>
+                        item.id === source.id
+                          ? {
+                              ...item,
+                              parentProductId: next,
+                              parentProductName: selected?.name ?? "",
+                              quantity: "",
+                            }
+                          : item,
+                      ),
+                    );
+                  }}
+                />
+                <label className="mt-3 block text-sm font-medium">
+                  Quantidade gerada ao abrir esta embalagem
+                  <input
+                    name="packagingParentQuantity"
+                    type="number"
+                    min="1"
+                    step="1"
+                    required={Boolean(source.parentProductId)}
+                    value={source.quantity}
+                    onChange={(event) =>
+                      setSources((current) =>
+                        current.map((item) =>
+                          item.id === source.id
+                            ? { ...item, quantity: event.target.value }
+                            : item,
+                        ),
+                      )
+                    }
+                    className="mt-2 w-full rounded-lg border border-slate-300 p-3"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSources((current) =>
+                      current.filter((item) => item.id !== source.id),
+                    )
+                  }
+                  className="mt-2 text-sm text-red-700 hover:underline"
+                >
+                  Remover origem
+                </button>
+              </div>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={addSource}
+            className="mt-3 rounded-lg border px-3 py-2 text-sm font-medium"
+          >
+            Adicionar origem
+          </button>
         </div>
 
         <div className="border-t border-slate-100 pt-4">
@@ -136,8 +197,8 @@ export function EditPackagingFields({
         </div>
 
         <p className="text-xs text-slate-500">
-          Um produto pode ter uma origem e gerar outro produto, formando uma
-          cadeia de conversão sem ramificações.
+          Um produto pode ter várias origens, mas cada embalagem de origem gera
+          somente um produto.
         </p>
       </div>
     </div>

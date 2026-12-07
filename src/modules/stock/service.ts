@@ -56,7 +56,9 @@ async function fetchStockMutationProduct(productId: string) {
           balance: true,
         },
       },
-      packagingChildProduct: true,
+      packagingConversionsAsParent: {
+        select: { parentProductId: true },
+      },
     },
   });
 }
@@ -65,7 +67,7 @@ function resolveStockTarget(
   formData: FormData,
   product: StockMutationProduct,
 ): "PACKAGING" | "OPEN" {
-  if (product.packagingChildProduct) {
+  if (product.packagingConversionsAsParent.length > 0) {
     return "OPEN";
   }
 

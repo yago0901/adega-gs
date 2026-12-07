@@ -29,11 +29,15 @@ export async function openCommercialPackagingInTransaction(
           balance: true,
         },
       },
-      packagingChildProduct: {
+      packagingConversionsAsParent: {
         include: {
-          stockItem: {
+          childProduct: {
             include: {
-              balance: true,
+              stockItem: {
+                include: {
+                  balance: true,
+                },
+              },
             },
           },
         },
@@ -74,8 +78,9 @@ export async function openCommercialPackagingInTransaction(
     );
   }
 
-  const childProduct = parentProduct.packagingChildProduct;
-  const conversionFactor = parentProduct.packagingChildQuantity;
+  const conversion = parentProduct.packagingConversionsAsParent[0];
+  const childProduct = conversion?.childProduct;
+  const conversionFactor = conversion?.quantity;
 
   if (!childProduct || !conversionFactor) {
     throw new Error(

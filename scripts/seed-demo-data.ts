@@ -547,7 +547,7 @@ async function main() {
       },
     });
 
-    await prisma.product.create({
+    const fardo = await prisma.product.create({
       data: {
         code: "00000007",
         name: "Fardo Cerveja 12un",
@@ -556,8 +556,14 @@ async function main() {
         salePrice: money(55),
         categoryId: catBebidas.id,
         stockItemId: fardoStock.id,
-        packagingChildProductId: cerveja.id,
-        packagingChildQuantity: qty(12),
+      },
+    });
+
+    await prisma.productPackagingConversion.create({
+      data: {
+        parentProductId: fardo.id,
+        childProductId: cerveja.id,
+        quantity: qty(12),
       },
     });
 

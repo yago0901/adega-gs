@@ -74,11 +74,12 @@ async function main() {
       .map((p) => p.stockItemId)
       .filter((id): id is string => Boolean(id));
 
-    await prisma.product.updateMany({
-      where: { packagingChildProductId: { in: oldTests.map((p) => p.id) } },
-      data: {
-        packagingChildProductId: null,
-        packagingChildQuantity: null,
+    await prisma.productPackagingConversion.deleteMany({
+      where: {
+        OR: [
+          { parentProductId: { in: oldTests.map((product) => product.id) } },
+          { childProductId: { in: oldTests.map((product) => product.id) } },
+        ],
       },
     });
 
@@ -188,9 +189,15 @@ async function main() {
         salePrice: money(30),
         categoryId: cervejasCat.id,
         stockItemId: packStock.id,
-        packagingChildProductId: lata.id,
-        packagingChildQuantity: qty(6),
         isDraft: false,
+      },
+    });
+
+    await tx.productPackagingConversion.create({
+      data: {
+        parentProductId: pack.id,
+        childProductId: lata.id,
+        quantity: qty(6),
       },
     });
 
@@ -215,7 +222,7 @@ async function main() {
       },
     });
 
-    await tx.product.create({
+    const fardo = await tx.product.create({
       data: {
         code: "TEST-FARDO",
         name: "TESTE Fardo 4 Packs",
@@ -224,9 +231,15 @@ async function main() {
         salePrice: money(110),
         categoryId: cervejasCat.id,
         stockItemId: fardoStock.id,
-        packagingChildProductId: pack.id,
-        packagingChildQuantity: qty(4),
         isDraft: false,
+      },
+    });
+
+    await tx.productPackagingConversion.create({
+      data: {
+        parentProductId: fardo.id,
+        childProductId: pack.id,
+        quantity: qty(4),
       },
     });
 
@@ -275,7 +288,7 @@ async function main() {
       },
     });
 
-    await tx.product.create({
+    const pacote = await tx.product.create({
       data: {
         code: "TEST-PACOTE",
         name: "TESTE Pacote 10 Maços",
@@ -284,9 +297,15 @@ async function main() {
         salePrice: money(110),
         categoryId: cigarrosCat.id,
         stockItemId: pacoteStock.id,
-        packagingChildProductId: maco.id,
-        packagingChildQuantity: qty(10),
         isDraft: false,
+      },
+    });
+
+    await tx.productPackagingConversion.create({
+      data: {
+        parentProductId: pacote.id,
+        childProductId: maco.id,
+        quantity: qty(10),
       },
     });
 
@@ -309,8 +328,11 @@ async function main() {
       code: true,
       name: true,
       isDraft: true,
-      packagingChildQuantity: true,
-      packagingChildProduct: { select: { code: true, name: true } },
+      packagingConversionsAsParent: {
+        include: {
+          childProduct: { select: { code: true, name: true } },
+        },
+      },
       stockPackaging: {
         select: {
           name: true,

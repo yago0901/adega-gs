@@ -274,8 +274,7 @@ function mapNewProductFormOptions(
       .filter(
         (product) =>
           product.stockItem?.unit === "UNIT" &&
-          product.stockPackagingId === null &&
-          product.packagingParentProducts.length === 0,
+          product.stockPackagingId === null,
       )
       .map((product) => ({
         id: product.id,
@@ -286,7 +285,7 @@ function mapNewProductFormOptions(
         (product) =>
           product.stockItem?.unit === "UNIT" &&
           product.stockPackagingId === null &&
-          product.packagingChildProductId === null,
+          product.packagingConversionsAsParent.length === 0,
       )
       .map((product) => ({
         id: product.id,
@@ -341,21 +340,28 @@ export async function getProductEditDataAction(id: string) {
   const conversionFactor =
     product.stockPackaging?.conversionFactor.toNumber() ?? 1;
 
-  const packagingParent = product.packagingParentProducts[0] ?? null;
+  const packagingSources = product.packagingConversionsAsChild.map(
+    (conversion) => ({
+      parentProductId: conversion.parentProductId,
+      parentProductName: conversion.parentProduct.name,
+      quantity: conversion.quantity.toString(),
+    }),
+  );
+  const childConversion = product.packagingConversionsAsParent[0] ?? null;
 
   const packagingMode = product.stockPackaging
     ? "SELF"
-    : packagingParent || product.packagingChildProduct
+    : packagingSources.length > 0 || childConversion
       ? "CHILD"
       : "NONE";
 
   const relatedPackagingProducts = [
-    ...(product.packagingChildProduct
-      ? [product.packagingChildProduct]
+    ...(childConversion
+      ? [childConversion.childProduct]
       : []),
-    ...product.packagingParentProducts.map((parent) => ({
-      id: parent.id,
-      name: parent.name,
+    ...product.packagingConversionsAsChild.map((conversion) => ({
+      id: conversion.parentProduct.id,
+      name: conversion.parentProduct.name,
     })),
   ];
 
@@ -368,8 +374,12 @@ export async function getProductEditDataAction(id: string) {
     ).values(),
   ).filter((item) => item.id !== product.id);
 
-  const selectedChildId = product.packagingChildProduct?.id ?? "";
-  const selectedParentId = packagingParent?.id ?? "";
+  const selectedChildId = childConversion?.childProduct.id ?? "";
+  const selectedParentIds = new Set(
+    product.packagingConversionsAsChild.map(
+      (conversion) => conversion.parentProductId,
+    ),
+  );
 
   const packagingChildProducts = productsForForm
     .filter((item) => {
@@ -379,21 +389,20 @@ export async function getProductEditDataAction(id: string) {
       if (!meta) return true;
       return (
         meta.stockItem?.unit === "UNIT" &&
-        meta.stockPackagingId === null &&
-        meta.packagingParentProducts.length === 0
+        meta.stockPackagingId === null
       );
     })
     .map((item) => ({ id: item.id, name: item.name }));
 
   const packagingParentProducts = productsForForm
     .filter((item) => {
-      if (item.id === selectedParentId) return true;
+      if (selectedParentIds.has(item.id)) return true;
       const meta = products.find((candidate) => candidate.id === item.id);
       if (!meta) return true;
       return (
         meta.stockItem?.unit === "UNIT" &&
         meta.stockPackagingId === null &&
-        meta.packagingChildProductId === null
+        meta.packagingConversionsAsParent.length === 0
       );
     })
     .map((item) => ({ id: item.id, name: item.name }));
@@ -429,14 +438,10 @@ export async function getProductEditDataAction(id: string) {
       initialOpenQuantity: product.stockPackaging
         ? String(product.stockItem?.balance?.quantity.toNumber() ?? 0)
         : "0",
-      packagingParentProductId: selectedParentId,
-      packagingParentProductName: packagingParent?.name ?? "",
-      packagingParentQuantity:
-        packagingParent?.packagingChildQuantity?.toString() ?? "",
       packagingChildProductId: selectedChildId,
-      packagingChildProductName: product.packagingChildProduct?.name ?? "",
-      packagingChildQuantity:
-        product.packagingChildQuantity?.toString() ?? "",
+      packagingChildProductName: childConversion?.childProduct.name ?? "",
+      packagingChildQuantity: childConversion?.quantity.toString() ?? "",
+      packagingSources,
     },
     categories: categories.map((category) => ({
       id: category.id,

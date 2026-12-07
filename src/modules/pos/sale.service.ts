@@ -317,16 +317,22 @@ export async function finalizeSaleRecord(
               },
             },
           },
-          packagingParentProducts: {
-            where: {
-              active: true,
-            },
+          packagingConversionsAsChild: {
             include: {
-              stockItem: {
+              parentProduct: {
                 include: {
-                  balance: true,
+                  stockItem: {
+                    include: {
+                      balance: true,
+                    },
+                  },
                 },
               },
+            },
+          },
+          packagingConversionsAsParent: {
+            select: {
+              childProductId: true,
             },
           },
           composition: {
@@ -1295,7 +1301,7 @@ export async function finalizeSaleRecord(
             product.stockItemId === consumption.stockItemId &&
             product.stockPackagingId &&
             (product.type === "STANDARD" || product.type === "SUPPLY") &&
-            !product.packagingChildProductId,
+            product.packagingConversionsAsParent.length === 0,
         );
 
         const packagingIds = Array.from(
@@ -1418,54 +1424,165 @@ export async function finalizeSaleRecord(
           continue;
         }
 
-        const parents = childProduct.packagingParentProducts;
+        const sourceConversions = childProduct.packagingConversionsAsChild;
+        const invalidSource = sourceConversions.find((conversion) => {
+          const parent = conversion.parentProduct;
 
-        if (parents.length !== 1) {
-          throw new Error(
-            `Não foi possível identificar uma embalagem pai única para ${childProduct.name}.`,
+          return (
+            !parent.active ||
+            parent.isDraft ||
+            (parent.type !== "STANDARD" && parent.type !== "SUPPLY") ||
+            !parent.stockItem ||
+            !parent.stockItem.active ||
+            parent.stockItem.unit !== "UNIT" ||
+            parent.stockPackagingId !== null ||
+            !parent.stockItem.balance ||
+            conversion.quantity.lte(0) ||
+            !conversion.quantity.isInteger()
           );
-        }
-
-        const parent = parents[0];
-        const conversionFactor = parent.packagingChildQuantity;
-
-        if (
-          !parent.active ||
-          (parent.type !== "STANDARD" && parent.type !== "SUPPLY") ||
-          !parent.stockItem ||
-          !parent.stockItem.active ||
-          parent.stockItem.unit !== "UNIT" ||
-          parent.stockPackagingId !== null ||
-          parent.packagingChildProductId !== childProduct.id ||
-          !parent.stockItem.balance ||
-          !conversionFactor ||
-          conversionFactor.lte(0) ||
-          !conversionFactor.isInteger()
-        ) {
-          throw new Error(
-            `A configuração da embalagem pai de ${childProduct.name} é inválida.`,
-          );
-        }
-
-        const quantityToOpen = shortage.div(conversionFactor).ceil();
-
-        if (parent.stockItem.balance.quantity.lt(quantityToOpen)) {
-          throw new Error(
-            `Estoque insuficiente de ${parent.name} para gerar ${childProduct.name}.`,
-          );
-        }
-
-        const generatedQuantity = quantityToOpen.mul(conversionFactor);
-
-        openings.push({
-          kind: "COMMERCIAL",
-          productId: parent.id,
-          productName: childProduct.name,
-          parentProductName: parent.name,
-          quantity: quantityToOpen.toNumber(),
-          generatedQuantity: generatedQuantity.toString(),
-          childProductName: childProduct.name,
         });
+
+        if (invalidSource) {
+          throw new Error(
+            `A configuração da embalagem de origem ${invalidSource.parentProduct.name} é inválida.`,
+          );
+        }
+
+        const sourceOptions = sourceConversions
+          .map((conversion) => {
+            const parent = conversion.parentProduct;
+            const conversionFactor = conversion.quantity;
+            if (!parent.stockItem?.balance) {
+              throw new Error(
+                `Saldo da embalagem de origem ${parent.name} não encontrado.`,
+              );
+            }
+
+            return {
+              productId: parent.id,
+              name: parent.name,
+              conversionFactor,
+              available: parent.stockItem.balance.quantity,
+            };
+          })
+          .sort((left, right) =>
+            left.conversionFactor.comparedTo(right.conversionFactor),
+          );
+
+        const individualOptions = sourceOptions
+          .flatMap((source) => {
+            const quantityToOpen = shortage
+              .div(source.conversionFactor)
+              .ceil();
+            if (source.available.lt(quantityToOpen)) return [];
+
+            const generatedQuantity = quantityToOpen.mul(
+              source.conversionFactor,
+            );
+            return [{
+              productId: source.productId,
+              name: source.name,
+              quantity: quantityToOpen.toNumber(),
+              generatedQuantity: generatedQuantity.toString(),
+              overage: generatedQuantity.minus(shortage),
+            }];
+          })
+          .sort((left, right) => left.overage.comparedTo(right.overage));
+
+        const confirmedCommercialOpenings = confirmOpenings
+          ? confirmedOpenings.filter(
+              (opening) =>
+                opening.kind === "COMMERCIAL" &&
+                opening.childProductId === childProduct.id,
+            )
+          : [];
+
+        if (confirmedCommercialOpenings.length === 1) {
+          const selectedSource = individualOptions.find(
+            (source) =>
+              source.productId === confirmedCommercialOpenings[0].productId,
+          );
+          if (!selectedSource) {
+            throw new Error(
+              `A embalagem de origem selecionada para ${childProduct.name} não está mais disponível.`,
+            );
+          }
+
+          openings.push({
+            kind: "COMMERCIAL",
+            productId: selectedSource.productId,
+            childProductId: childProduct.id,
+            productName: childProduct.name,
+            parentProductName: selectedSource.name,
+            quantity: selectedSource.quantity,
+            generatedQuantity: selectedSource.generatedQuantity,
+            childProductName: childProduct.name,
+            sources: individualOptions.map((source) => ({
+              productId: source.productId,
+              name: source.name,
+              quantity: source.quantity,
+              generatedQuantity: source.generatedQuantity,
+            })),
+          });
+          continue;
+        }
+
+        if (!confirmOpenings && individualOptions.length > 0) {
+          const selectedSource = individualOptions[0];
+          openings.push({
+            kind: "COMMERCIAL",
+            productId: selectedSource.productId,
+            childProductId: childProduct.id,
+            productName: childProduct.name,
+            parentProductName: selectedSource.name,
+            quantity: selectedSource.quantity,
+            generatedQuantity: selectedSource.generatedQuantity,
+            childProductName: childProduct.name,
+            sources: individualOptions.map((source) => ({
+              productId: source.productId,
+              name: source.name,
+              quantity: source.quantity,
+              generatedQuantity: source.generatedQuantity,
+            })),
+          });
+          continue;
+        }
+
+        let remainingShortage = shortage;
+        const totalAvailable = sourceOptions.reduce(
+          (total, source) =>
+            total.plus(source.available.mul(source.conversionFactor)),
+          new Prisma.Decimal(0),
+        );
+
+        for (const source of sourceOptions) {
+          if (remainingShortage.lte(0)) break;
+          const needed = remainingShortage.div(source.conversionFactor).ceil();
+          const quantityToOpen = Prisma.Decimal.min(needed, source.available);
+          if (quantityToOpen.lte(0)) continue;
+
+          const generatedQuantity = quantityToOpen.mul(source.conversionFactor);
+          openings.push({
+            kind: "COMMERCIAL",
+            productId: source.productId,
+            childProductId: childProduct.id,
+            productName: childProduct.name,
+            parentProductName: source.name,
+            quantity: quantityToOpen.toNumber(),
+            generatedQuantity: generatedQuantity.toString(),
+            childProductName: childProduct.name,
+            sources: [],
+          });
+          remainingShortage = remainingShortage.minus(generatedQuantity);
+        }
+
+        if (remainingShortage.gt(0)) {
+          throw new Error(
+            totalAvailable.gte(shortage)
+              ? `Não foi possível calcular a abertura comercial de ${childProduct.name}.`
+              : `Estoque insuficiente nas embalagens de origem para gerar ${childProduct.name}.`,
+          );
+        }
       }
 
       if (openings.length > 0 && !confirmOpenings) {
@@ -1503,6 +1620,7 @@ export async function finalizeSaleRecord(
           return JSON.stringify([
             opening.kind,
             opening.productId,
+            opening.childProductId,
             opening.productName,
             opening.parentProductName,
             opening.quantity,

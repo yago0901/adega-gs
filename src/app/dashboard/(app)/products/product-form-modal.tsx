@@ -323,11 +323,7 @@ export function ProductFormModal({
                       initialOpenQuantity: showInitialQuantities
                         ? product.initialOpenQuantity
                         : undefined,
-                      packagingParentProductId:
-                        product.packagingParentProductId,
-                      packagingParentProductName:
-                        product.packagingParentProductName,
-                      packagingParentQuantity: product.packagingParentQuantity,
+                      packagingSources: product.packagingSources,
                       packagingChildProductId: product.packagingChildProductId,
                       packagingChildProductName:
                         product.packagingChildProductName,

@@ -38,11 +38,18 @@ export type BottleOpening = {
 export type CommercialPackagingOpening = {
   kind: "COMMERCIAL";
   productId: string;
+  childProductId: string;
   productName: string;
   parentProductName: string;
   quantity: number;
   generatedQuantity: string;
   childProductName: string;
+  sources: {
+    productId: string;
+    name: string;
+    quantity: number;
+    generatedQuantity: string;
+  }[];
 };
 
 export type Opening = BottleOpening | CommercialPackagingOpening;

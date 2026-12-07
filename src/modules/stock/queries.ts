@@ -41,7 +41,11 @@ export async function listActiveProductsWithStockDetails() {
           balance: true,
         },
       },
-      packagingChildProduct: true,
+      packagingConversionsAsParent: {
+        include: {
+          childProduct: true,
+        },
+      },
     },
     orderBy: {
       name: "asc",
@@ -74,8 +78,12 @@ export async function searchStockMutationProducts(
     select: {
       id: true,
       name: true,
-      packagingChildQuantity: true,
-      packagingChildProduct: { select: { name: true } },
+      packagingConversionsAsParent: {
+        select: {
+          quantity: true,
+          childProduct: { select: { name: true } },
+        },
+      },
       stockItem: { select: { unit: true } },
       stockPackaging: { select: { name: true } },
     },
@@ -84,17 +92,18 @@ export async function searchStockMutationProducts(
   return products.map((product) => {
     const unit = product.stockItem?.unit ?? "UNIT";
     const hasPackaging = Boolean(product.stockPackaging);
-    const isCommercialPackaging = Boolean(product.packagingChildProduct);
+    const conversion = product.packagingConversionsAsParent[0];
+    const isCommercialPackaging = Boolean(conversion);
     const packagingName = product.stockPackaging?.name ?? null;
     const unitLabel = getUnitLabel(unit);
     const conversionFactor =
-      product.packagingChildQuantity?.toNumber() ?? 1;
+      conversion?.quantity.toNumber() ?? 1;
 
     return {
       id: product.id,
       name: product.name,
       optionLabel: isCommercialPackaging
-        ? ` (${conversionFactor} ${product.packagingChildProduct?.name} por embalagem)`
+        ? ` (${conversionFactor} ${conversion?.childProduct.name} por embalagem)`
         : hasPackaging
           ? ` (${packagingName})`
           : ` (${unitLabel})`,

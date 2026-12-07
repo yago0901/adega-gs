@@ -16,11 +16,18 @@ type BottleOpening = {
 type CommercialPackagingOpening = {
   kind: "COMMERCIAL";
   productId: string;
+  childProductId: string;
   productName: string;
   parentProductName: string;
   quantity: number;
   generatedQuantity: string;
   childProductName: string;
+  sources: {
+    productId: string;
+    name: string;
+    quantity: number;
+    generatedQuantity: string;
+  }[];
 };
 
 type Opening = BottleOpening | CommercialPackagingOpening;
@@ -28,6 +35,7 @@ type Opening = BottleOpening | CommercialPackagingOpening;
 type Props = {
   openings: Opening[];
   isPending: boolean;
+  onSelectOrigin: (openingIndex: number, productId: string) => void;
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -35,6 +43,7 @@ type Props = {
 export default function OpeningConfirmationModal({
   openings,
   isPending,
+  onSelectOrigin,
   onConfirm,
   onCancel,
 }: Props) {
@@ -85,12 +94,12 @@ export default function OpeningConfirmationModal({
       </p>
 
       <div className="mt-4 max-h-60 space-y-3 overflow-y-auto">
-        {openings.map((opening) => (
+        {openings.map((opening, openingIndex) => (
           <div
             key={
               opening.kind === "BOTTLE"
                 ? `BOTTLE-${opening.stockPackagingId}`
-                : `COMMERCIAL-${opening.productId}`
+                : `COMMERCIAL-${opening.childProductId}-${opening.productId}`
             }
             className="rounded-lg border border-gray-200 bg-gray-50 p-3"
           >
@@ -113,6 +122,27 @@ export default function OpeningConfirmationModal({
                 <p className="font-semibold text-gray-900">
                   {opening.parentProductName}
                 </p>
+
+                {opening.sources.length > 1 ? (
+                  <label className="mt-2 block text-sm font-medium text-gray-700">
+                    Embalagem de origem
+                    <select
+                      value={opening.productId}
+                      disabled={isPending}
+                      onChange={(event) =>
+                        onSelectOrigin(openingIndex, event.target.value)
+                      }
+                      className="mt-1 w-full rounded-lg border border-gray-300 bg-white p-2"
+                    >
+                      {opening.sources.map((source) => (
+                        <option key={source.productId} value={source.productId}>
+                          {source.name} — {source.quantity}x para gerar{" "}
+                          {source.generatedQuantity}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
 
                 <p className="mt-1 text-sm text-gray-600">
                   {opening.quantity}x para gerar {opening.childProductName}

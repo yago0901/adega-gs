@@ -59,10 +59,14 @@ export async function listStandardSupplyProductsWithPackagingMeta() {
         },
       },
       stockPackagingId: true,
-      packagingChildProductId: true,
-      packagingParentProducts: {
+      packagingConversionsAsParent: {
         select: {
-          id: true,
+          childProductId: true,
+        },
+      },
+      packagingConversionsAsChild: {
+        select: {
+          parentProductId: true,
         },
       },
     },
@@ -115,17 +119,24 @@ export async function getProductByIdForEdit(id: string) {
           },
         },
       },
-      packagingChildProduct: {
-        select: {
-          id: true,
-          name: true,
+      packagingConversionsAsParent: {
+        include: {
+          childProduct: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
         },
       },
-      packagingParentProducts: {
-        select: {
-          id: true,
-          name: true,
-          packagingChildQuantity: true,
+      packagingConversionsAsChild: {
+        include: {
+          parentProduct: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
         },
       },
       composition: {
@@ -356,7 +367,7 @@ export async function searchProductsForFormLink(
       ...(kind === "packaging-parent"
         ? {
             stockPackagingId: null,
-            packagingChildProductId: null,
+            packagingConversionsAsParent: { none: {} },
             stockItem: { unit: "UNIT" as const },
           }
         : {}),
@@ -368,7 +379,6 @@ export async function searchProductsForFormLink(
       ...(kind === "packaging-child"
         ? {
             stockPackagingId: null,
-            packagingParentProducts: { none: {} },
             stockItem: { unit: "UNIT" as const },
           }
         : {}),

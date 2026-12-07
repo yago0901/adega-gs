@@ -89,6 +89,80 @@ function parseRepeatedNumber(value: string, field: string) {
   return number;
 }
 
+type PackagingSourceInput = {
+  parentProductId: string;
+  quantity: number;
+};
+
+function parsePackagingSources(
+  formData: FormData,
+  packagingMode: string,
+): PackagingSourceInput[] {
+  if (packagingMode !== "CHILD") return [];
+
+  const parentIds = getRepeatedTexts(formData, "packagingParentProductId");
+  const quantities = getRepeatedTexts(formData, "packagingParentQuantity");
+
+  if (parentIds.length !== quantities.length) {
+    throw new Error("Complete a quantidade de cada produto de origem.");
+  }
+
+  const sources: PackagingSourceInput[] = [];
+
+  parentIds.forEach((parentProductId, index) => {
+    const quantity = quantities[index];
+    if (!parentProductId && !quantity) return;
+    if (!parentProductId) {
+      throw new Error("Selecione um produto para cada quantidade de origem.");
+    }
+
+    sources.push({
+      parentProductId,
+      quantity: parseRepeatedNumber(quantity, "produto de origem"),
+    });
+  });
+
+  if (
+    new Set(sources.map((source) => source.parentProductId)).size !==
+    sources.length
+  ) {
+    throw new Error("Não repita o mesmo produto de origem.");
+  }
+
+  return sources;
+}
+
+async function assertNoPackagingCycle(
+  tx: Prisma.TransactionClient,
+  childProductId: string,
+  parentProductIds: string[],
+  productId?: string,
+) {
+  const parentIds = new Set(parentProductIds);
+  const visited = new Set<string>();
+  let currentProductId: string | null = childProductId;
+
+  while (currentProductId) {
+    if (currentProductId === productId || parentIds.has(currentProductId)) {
+      throw new Error(
+        "Essa relação criaria um ciclo na cadeia de embalagens.",
+      );
+    }
+
+    if (visited.has(currentProductId)) {
+      throw new Error("Já existe um ciclo na cadeia de embalagens.");
+    }
+
+    visited.add(currentProductId);
+    const conversion: { childProductId: string } | null =
+      await tx.productPackagingConversion.findUnique({
+      where: { parentProductId: currentProductId },
+      select: { childProductId: true },
+      });
+    currentProductId = conversion?.childProductId ?? null;
+  }
+}
+
 type CompositionGroupInput = {
   name: string;
   kind: "NORMAL" | "BASE" | "PRICE_VARIANT" | "ADD_ON";
@@ -1135,30 +1209,15 @@ export async function createProduct(formData: FormData, userId: string) {
     ? getOptionalNumber(formData, "packagingChildQuantity")
     : null;
 
-  const packagingParentProductId =
-    packagingMode === "CHILD"
-      ? getText(formData, "packagingParentProductId")
-      : "";
-
-
-  const packagingParentQuantity = packagingParentProductId
-    ? getOptionalNumber(formData, "packagingParentQuantity")
-    : null;
-
+  const packagingSources = parsePackagingSources(formData, packagingMode);
+  const packagingParentProductIds = packagingSources.map(
+    (source) => source.parentProductId,
+  );
   const packagingFactors = [
     packagingConversionFactor,
-    packagingParentQuantity,
+    ...packagingSources.map((source) => source.quantity),
     packagingChildQuantity,
   ];
-
-  if (
-    packagingParentProductId &&
-    packagingParentProductId === packagingChildProductId
-  ) {
-    throw new Error(
-      "O produto de origem e o produto gerado não podem ser o mesmo.",
-    );
-  }
 
   if (
     packagingFactors.some(
@@ -1181,16 +1240,10 @@ export async function createProduct(formData: FormData, userId: string) {
     }
   }
 
-  if (packagingParentProductId) {
+  if (packagingSources.length > 0) {
     if (hasSelfPackaging || unit !== "UNIT") {
       throw new Error(
         "Um produto originado de outra embalagem precisa utilizar estoque em unidades.",
-      );
-    }
-
-    if (packagingParentQuantity === null) {
-      throw new Error(
-        "Informe a quantidade gerada pela embalagem de origem.",
       );
     }
   }
@@ -1213,6 +1266,16 @@ export async function createProduct(formData: FormData, userId: string) {
         "Embalagens comerciais não possuem quantidade aberta. Informe somente a quantidade de embalagens fechadas.",
       );
     }
+  }
+
+  if (
+    packagingMode === "CHILD" &&
+    packagingSources.length === 0 &&
+    !hasChildPackaging
+  ) {
+    throw new Error(
+      "Configure pelo menos um produto de origem ou um produto gerado.",
+    );
   }
 
   if (!hasSelfPackaging && !hasChildPackaging && initialOpenQuantity > 0) {
@@ -1239,6 +1302,7 @@ export async function createProduct(formData: FormData, userId: string) {
         where: {
           id: packagingChildProductId,
           active: true,
+          isDraft: false,
           type: { in: ["STANDARD", "SUPPLY"] },
           stockItem: {
             is: {
@@ -1247,9 +1311,6 @@ export async function createProduct(formData: FormData, userId: string) {
             },
           },
           stockPackagingId: null,
-          packagingParentProducts: {
-            none: {},
-          },
         },
         select: {
           id: true,
@@ -1259,18 +1320,19 @@ export async function createProduct(formData: FormData, userId: string) {
 
       if (!childProduct) {
         throw new Error(
-          "O produto filho precisa estar ativo, possuir estoque próprio em unidades e não ter outro produto de origem.",
+          "O produto gerado precisa estar ativo e possuir estoque próprio em unidades.",
         );
       }
     }
 
-    let parentProduct = null;
+    let parentProducts: { id: string; name: string }[] = [];
 
-    if (packagingParentProductId) {
-      parentProduct = await tx.product.findFirst({
+    if (packagingSources.length > 0) {
+      parentProducts = await tx.product.findMany({
         where: {
-          id: packagingParentProductId,
+          id: { in: packagingParentProductIds },
           active: true,
+          isDraft: false,
           type: { in: ["STANDARD", "SUPPLY"] },
           stockItem: {
             is: {
@@ -1279,7 +1341,7 @@ export async function createProduct(formData: FormData, userId: string) {
             },
           },
           stockPackagingId: null,
-          packagingChildProductId: null,
+          packagingConversionsAsParent: { none: {} },
         },
         select: {
           id: true,
@@ -1287,11 +1349,19 @@ export async function createProduct(formData: FormData, userId: string) {
         },
       });
 
-      if (!parentProduct) {
+      if (parentProducts.length !== packagingSources.length) {
         throw new Error(
-          "O produto de origem não está disponível ou já possui outro produto vinculado.",
+          "Um ou mais produtos de origem estão indisponíveis ou já geram outro produto.",
         );
       }
+    }
+
+    if (childProduct) {
+      await assertNoPackagingCycle(
+        tx,
+        childProduct.id,
+        packagingParentProductIds,
+      );
     }
 
     const factor = hasSelfPackaging
@@ -1347,24 +1417,27 @@ export async function createProduct(formData: FormData, userId: string) {
         categoryId,
         stockItemId: stockItem.id,
         stockPackagingId,
-        ...(hasChildPackaging
-          ? {
-            packagingChildProductId: childProduct!.id,
-            packagingChildQuantity: packagingChildQuantity!,
-          }
-          : {}),
       },
     });
 
-    if (parentProduct) {
-      await tx.product.update({
-        where: {
-          id: parentProduct.id,
-        },
-        data: {
-          packagingChildProductId: newProduct.id,
-          packagingChildQuantity: packagingParentQuantity!,
-        },
+    const packagingConversions = [
+      ...packagingSources.map((source) => ({
+        parentProductId: source.parentProductId,
+        childProductId: newProduct.id,
+        quantity: source.quantity,
+      })),
+      ...(hasChildPackaging
+        ? [{
+            parentProductId: newProduct.id,
+            childProductId: childProduct!.id,
+            quantity: packagingChildQuantity!,
+          }]
+        : []),
+    ];
+
+    if (packagingConversions.length > 0) {
+      await tx.productPackagingConversion.createMany({
+        data: packagingConversions,
       });
     }
 
@@ -1452,14 +1525,10 @@ export async function updateProduct(
     throw new Error("Informe um preço-base de venda maior que zero.");
   }
 
-  const packagingParentProductId =
-    packagingMode === "CHILD"
-      ? getText(formData, "packagingParentProductId")
-      : "";
-
-  const packagingParentQuantity = packagingParentProductId
-    ? getOptionalNumber(formData, "packagingParentQuantity")
-    : null;
+  const packagingSources = parsePackagingSources(formData, packagingMode);
+  const packagingParentProductIds = packagingSources.map(
+    (source) => source.parentProductId,
+  );
 
   const packagingChildProductId =
     packagingMode === "CHILD"
@@ -1472,7 +1541,7 @@ export async function updateProduct(
 
   const packagingFactors = [
     packagingConversionFactor,
-    packagingParentQuantity,
+    ...packagingSources.map((source) => source.quantity),
     packagingChildQuantity,
   ];
 
@@ -1546,16 +1615,11 @@ export async function updateProduct(
               balance: true,
             },
           },
-          packagingChildProduct: {
-            select: {
-              id: true,
-            },
+          packagingConversionsAsParent: {
+            select: { childProductId: true },
           },
-          packagingParentProducts: {
-            select: {
-              id: true,
-              packagingChildQuantity: true,
-            },
+          packagingConversionsAsChild: {
+            select: { parentProductId: true },
           },
         },
       }),
@@ -1580,6 +1644,12 @@ export async function updateProduct(
     const nextIsStocked = type === "STANDARD" || type === "SUPPLY";
     const previousIsStocked =
       previousType === "STANDARD" || previousType === "SUPPLY";
+
+    await tx.productPackagingConversion.deleteMany({
+      where: {
+        OR: [{ parentProductId: id }, { childProductId: id }],
+      },
+    });
 
     // Limpa estrutura antiga quando o tipo muda.
     if (previousType === "FRACTIONAL" && type !== "FRACTIONAL") {
@@ -1607,30 +1677,11 @@ export async function updateProduct(
     }
 
     if (previousIsStocked && !nextIsStocked) {
-      if (currentProduct.packagingParentProducts.length > 0) {
-        await tx.product.updateMany({
-          where: {
-            id: {
-              in: currentProduct.packagingParentProducts.map(
-                (parent) => parent.id,
-              ),
-            },
-            packagingChildProductId: id,
-          },
-          data: {
-            packagingChildProductId: null,
-            packagingChildQuantity: null,
-          },
-        });
-      }
-
       await tx.product.update({
         where: { id },
         data: {
           stockItemId: null,
           stockPackagingId: null,
-          packagingChildProductId: null,
-          packagingChildQuantity: null,
         },
       });
     }
@@ -1642,21 +1693,9 @@ export async function updateProduct(
         );
       }
 
-      if (
-        packagingParentProductId === id ||
-        packagingChildProductId === id
-      ) {
+      if (packagingParentProductIds.includes(id) || packagingChildProductId === id) {
         throw new Error(
           "Um produto não pode ter relação de embalagem consigo mesmo.",
-        );
-      }
-
-      if (
-        packagingParentProductId &&
-        packagingParentQuantity === null
-      ) {
-        throw new Error(
-          "Informe a quantidade gerada pelo produto de origem.",
         );
       }
 
@@ -1669,27 +1708,20 @@ export async function updateProduct(
         );
       }
 
-      if (
-        packagingParentProductId &&
-        packagingParentProductId === packagingChildProductId
-      ) {
+      if (packagingParentProductIds.includes(packagingChildProductId)) {
         throw new Error(
           "O produto de origem e o produto gerado não podem ser o mesmo.",
         );
       }
 
-      if (
-        packagingMode === "CHILD" &&
-        !packagingParentProductId &&
-        !packagingChildProductId
-      ) {
+      if (packagingSources.length === 0 && !packagingChildProductId) {
         throw new Error(
           "Configure pelo menos um produto de origem ou um produto gerado.",
         );
       }
 
       const relatedProductIds = [
-        packagingParentProductId,
+        ...packagingParentProductIds,
         packagingChildProductId,
       ].filter((productId): productId is string => Boolean(productId));
 
@@ -1698,6 +1730,7 @@ export async function updateProduct(
           id: {
             in: relatedProductIds,
           },
+          isDraft: false,
         },
         select: {
           id: true,
@@ -1736,46 +1769,27 @@ export async function updateProduct(
         );
       }
 
+      const parentsWithChildren = await tx.product.findMany({
+        where: {
+          id: { in: packagingParentProductIds },
+          packagingConversionsAsParent: { some: {} },
+        },
+        select: { name: true },
+      });
+
+      if (parentsWithChildren.length > 0) {
+        throw new Error(
+          `O produto de origem "${parentsWithChildren[0].name}" já gera outro produto.`,
+        );
+      }
+
       if (packagingChildProductId) {
-        let currentChildId: string | null = packagingChildProductId;
-        const visitedProducts = new Set<string>();
-
-        while (currentChildId) {
-          if (currentChildId === id) {
-            throw new Error(
-              "Essa relação criaria um ciclo na cadeia de embalagens.",
-            );
-          }
-
-          if (visitedProducts.has(currentChildId)) {
-            throw new Error(
-              "Já existe um ciclo na cadeia de embalagens.",
-            );
-          }
-
-          if (
-            packagingParentProductId &&
-            currentChildId === packagingParentProductId
-          ) {
-            throw new Error(
-              "Essa relação criaria um ciclo na cadeia de embalagens.",
-            );
-          }
-          visitedProducts.add(currentChildId);
-
-          const childProductResult: { packagingChildProductId: string | null } | null =
-            await tx.product.findUnique({
-              where: {
-                id: currentChildId,
-              },
-              select: {
-                packagingChildProductId: true,
-              },
-            });
-
-          currentChildId = childProductResult?.packagingChildProductId ?? null;
-
-        }
+        await assertNoPackagingCycle(
+          tx,
+          packagingChildProductId,
+          packagingParentProductIds,
+          id,
+        );
       }
     }
 
@@ -2144,81 +2158,37 @@ export async function updateProduct(
         stockPackagingId = null;
       }
 
-      const currentParentIds = currentProduct.packagingParentProducts.map(
-        (parent) => parent.id,
-      );
-
-      if (currentParentIds.length > 0) {
-        await tx.product.updateMany({
-          where: {
-            id: { in: currentParentIds },
-            packagingChildProductId: id,
-          },
-          data: {
-            packagingChildProductId: null,
-            packagingChildQuantity: null,
-          },
-        });
-      }
-
-      if (packagingMode === "CHILD") {
-        if (packagingParentProductId) {
-          const selectedParent = await tx.product.findUnique({
-            where: { id: packagingParentProductId },
-            select: {
-              id: true,
-              packagingChildProductId: true,
-            },
-          });
-
-          if (
-            selectedParent?.packagingChildProductId &&
-            selectedParent.packagingChildProductId !== id
-          ) {
-            throw new Error(
-              "O produto de origem já possui outro produto filho vinculado.",
-            );
-          }
-
-          await tx.product.update({
-            where: { id: packagingParentProductId },
-            data: {
-              packagingChildProductId: id,
-              packagingChildQuantity: packagingParentQuantity,
-            },
-          });
-        }
-
-        if (packagingChildProductId) {
-          const existingChildParent = await tx.product.findFirst({
-            where: { packagingChildProductId },
-            select: { id: true },
-          });
-
-          if (existingChildParent && existingChildParent.id !== id) {
-            throw new Error(
-              "Este produto já possui outro produto pai vinculado.",
-            );
-          }
-        }
-      }
-
       await tx.product.update({
         where: { id },
         data: {
           stockItemId,
           stockPackagingId:
             packagingMode === "SELF" ? stockPackagingId : null,
-          packagingChildProductId:
-            packagingMode === "CHILD" && packagingChildProductId
-              ? packagingChildProductId
-              : null,
-          packagingChildQuantity:
-            packagingMode === "CHILD" && packagingChildProductId
-              ? packagingChildQuantity
-              : null,
         },
       });
+
+      if (packagingMode === "CHILD") {
+        const conversions = [
+          ...packagingSources.map((source) => ({
+            parentProductId: source.parentProductId,
+            childProductId: id,
+            quantity: source.quantity,
+          })),
+          ...(packagingChildProductId
+            ? [{
+                parentProductId: id,
+                childProductId: packagingChildProductId,
+                quantity: packagingChildQuantity!,
+              }]
+            : []),
+        ];
+
+        if (conversions.length > 0) {
+          await tx.productPackagingConversion.createMany({
+            data: conversions,
+          });
+        }
+      }
 
       // Campos de estoque inicial só existem no modal de revisão/edição completa.
       // Na tela /edit clássica esses campos não vão no FormData — não mexe no saldo.

@@ -36,6 +36,9 @@ export async function openStockBottleInTransaction(
           balance: true,
         },
       },
+      packagingConversionsAsParent: {
+        select: { parentProductId: true },
+      },
     },
   });
 
@@ -67,7 +70,7 @@ export async function openStockBottleInTransaction(
   }
 
   if (
-    product.packagingChildProductId ||
+    product.packagingConversionsAsParent.length > 0 ||
     packaging.conversionFactor.lte(0) ||
     !packaging.conversionFactor.isInteger()
   ) {

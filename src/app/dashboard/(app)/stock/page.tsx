@@ -60,11 +60,11 @@ async function StockContent() {
         };
       }
       const packaging = product.stockPackaging;
-      const childProduct = product.packagingChildProduct;
+      const conversion = product.packagingConversionsAsParent[0];
 
       const stockQuantity = stockItem.balance?.quantity.toNumber() ?? 0;
 
-      const isCommercialPackaging = Boolean(childProduct);
+      const isCommercialPackaging = Boolean(conversion);
 
       const closedQuantity = packaging
         ? (packaging.balance?.quantity.toNumber() ?? 0)
@@ -77,7 +77,7 @@ async function StockContent() {
       const conversionFactor = packaging
         ? packaging.conversionFactor.toNumber()
         : isCommercialPackaging
-          ? (product.packagingChildQuantity?.toNumber() ?? 1)
+          ? (conversion?.quantity.toNumber() ?? 1)
           : 1;
 
       const minimum = stockItem.minStock.toNumber();

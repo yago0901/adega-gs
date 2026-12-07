@@ -58,6 +58,9 @@ const listInclude = {
   stockPackaging: {
     include: { balance: true },
   },
+  packagingConversionsAsParent: {
+    select: { parentProductId: true },
+  },
 } satisfies Prisma.ProductInclude;
 
 type ProductWithStock = Prisma.ProductGetPayload<{
@@ -67,7 +70,7 @@ type ProductWithStock = Prisma.ProductGetPayload<{
 function getAvailableStock(product: ProductWithStock) {
   const stockQuantity = product.stockItem?.balance?.quantity.toNumber() ?? 0;
   const hasSelfPackaging = Boolean(product.stockPackaging);
-  const isCommercialPackaging = Boolean(product.packagingChildProductId);
+  const isCommercialPackaging = product.packagingConversionsAsParent.length > 0;
 
   const closed = hasSelfPackaging
     ? (product.stockPackaging?.balance?.quantity.toNumber() ?? 0)
@@ -137,12 +140,12 @@ export async function listProducts(
   if (input.packaging === "SELF") {
     and.push({ stockPackagingId: { not: null } });
   } else if (input.packaging === "COMMERCIAL") {
-    and.push({ packagingChildProductId: { not: null } });
+    and.push({ packagingConversionsAsParent: { some: {} } });
   } else if (input.packaging === "LOOSE") {
     and.push({
       stockItemId: { not: null },
       stockPackagingId: null,
-      packagingChildProductId: null,
+      packagingConversionsAsParent: { none: {} },
     });
   }
 

@@ -83,18 +83,25 @@ async function EditProductContent({
     ? product.stockItem.purchaseCost.toNumber() * conversionFactor
     : 0;
 
-  const packagingParent = product.packagingParentProducts[0] ?? null;
+  const packagingSources = product.packagingConversionsAsChild.map(
+    (conversion) => ({
+      parentProductId: conversion.parentProductId,
+      parentProductName: conversion.parentProduct.name,
+      quantity: conversion.quantity.toString(),
+    }),
+  );
+  const childConversion = product.packagingConversionsAsParent[0] ?? null;
 
   const packagingProducts = Array.from(
     new Map(
       [
         ...products,
-        ...(product.packagingChildProduct
-          ? [product.packagingChildProduct]
+        ...(childConversion
+          ? [childConversion.childProduct]
           : []),
-        ...product.packagingParentProducts.map((parent) => ({
-          id: parent.id,
-          name: parent.name,
+        ...product.packagingConversionsAsChild.map((conversion) => ({
+          id: conversion.parentProduct.id,
+          name: conversion.parentProduct.name,
         })),
       ].map((item) => [item.id, item]),
     ).values(),
@@ -229,13 +236,10 @@ async function EditProductContent({
                   (item) => item.id !== product.id,
                 )}
                 excludeProductId={product.id}
-                initialParentProductId={packagingParent?.id ?? ""}
-                initialParentQuantity={
-                  packagingParent?.packagingChildQuantity?.toString() ?? ""
-                }
-                initialChildProductId={product.packagingChildProduct?.id ?? ""}
+                initialSources={packagingSources}
+                initialChildProductId={childConversion?.childProduct.id ?? ""}
                 initialChildQuantity={
-                  product.packagingChildQuantity?.toString() ?? ""
+                  childConversion?.quantity.toString() ?? ""
                 }
               />
             )}

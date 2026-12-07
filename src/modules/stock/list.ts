@@ -85,7 +85,9 @@ export async function listStockItems(
       stockPackaging: {
         include: { balance: true },
       },
-      packagingChildProduct: true,
+      packagingConversionsAsParent: {
+        select: { parentProductId: true },
+      },
     },
     orderBy,
   });
@@ -97,7 +99,8 @@ export async function listStockItems(
       product.stockItem?.balance?.quantity.toString() ?? 0,
     );
     const packaging = product.stockPackaging;
-    const isCommercialPackaging = Boolean(product.packagingChildProduct);
+    const isCommercialPackaging =
+      product.packagingConversionsAsParent.length > 0;
     const hasSelfPackaging = Boolean(packaging);
 
     // SELF (garrafa/ml): fechado no stockPackaging; aberto no stockItem.

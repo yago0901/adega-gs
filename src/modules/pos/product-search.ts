@@ -262,14 +262,20 @@ const productInclude = {
       },
     },
   },
-  packagingParentProducts: {
-    select: {
-      id: true,
-      stockItem: {
+  packagingConversionsAsChild: {
+    include: {
+      parentProduct: {
         select: {
-          balance: {
+          id: true,
+          active: true,
+          isDraft: true,
+          stockItem: {
             select: {
-              quantity: true,
+              balance: {
+                select: {
+                  quantity: true,
+                },
+              },
             },
           },
         },
@@ -554,9 +560,14 @@ function formatPosProduct(product: ProductWithRelations): PosProductListItem {
     })),
     canOpenFromPackaging:
       !product.stockPackaging &&
-      product.packagingParentProducts.some(
-        (parent) =>
-          Number(parent.stockItem?.balance?.quantity.toString() ?? 0) > 0,
+      product.packagingConversionsAsChild.some(
+        (conversion) =>
+          conversion.parentProduct.active &&
+          !conversion.parentProduct.isDraft &&
+          Number(
+            conversion.parentProduct.stockItem?.balance?.quantity.toString() ??
+              0,
+          ) > 0,
       ),
     composition:
       product.type === "COMBO"

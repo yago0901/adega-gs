@@ -347,11 +347,18 @@ type BottleOpening = {
 type CommercialPackagingOpening = {
   kind: "COMMERCIAL";
   productId: string;
+  childProductId: string;
   productName: string;
   parentProductName: string;
   quantity: number;
   generatedQuantity: string;
   childProductName: string;
+  sources: {
+    productId: string;
+    name: string;
+    quantity: number;
+    generatedQuantity: string;
+  }[];
 };
 
 type Opening = BottleOpening | CommercialPackagingOpening;
@@ -1355,6 +1362,32 @@ export default function PosClient({
     );
   }
 
+  function handleSelectCommercialOpeningSource(
+    openingIndex: number,
+    productId: string,
+  ) {
+    setPendingOpenings((current) =>
+      current.map((opening, index) => {
+        if (index !== openingIndex || opening.kind !== "COMMERCIAL") {
+          return opening;
+        }
+
+        const source = opening.sources.find(
+          (candidate) => candidate.productId === productId,
+        );
+        if (!source) return opening;
+
+        return {
+          ...opening,
+          productId: source.productId,
+          parentProductName: source.name,
+          quantity: source.quantity,
+          generatedQuantity: source.generatedQuantity,
+        };
+      }),
+    );
+  }
+
   function handleCancelOpenings() {
     setPendingOpenings([]);
     setPendingSaleItems(null);
@@ -2111,6 +2144,7 @@ export default function PosClient({
       <OpeningConfirmationModal
         openings={pendingOpenings}
         isPending={isPending}
+        onSelectOrigin={handleSelectCommercialOpeningSource}
         onConfirm={handleConfirmOpenings}
         onCancel={handleCancelOpenings}
       />
