@@ -8,6 +8,20 @@ import {
   getPaymentFeeMap,
   savePaymentFeeMap,
 } from "@/modules/finance/fees";
+import {
+  listHistoryCashRegisters,
+  type HistoryListInput,
+} from "@/modules/history/list";
+
+export async function listFinanceCashRegistersAction(
+  input: Pick<HistoryListInput, "page" | "pageSize"> = {},
+) {
+  await requireModuleAccess("FINANCE");
+  return listHistoryCashRegisters({
+    page: input.page,
+    pageSize: input.pageSize,
+  });
+}
 
 function parsePercent(value: FormDataEntryValue | null): number {
   if (value == null) return 0;

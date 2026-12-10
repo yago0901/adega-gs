@@ -9,12 +9,14 @@ import {
   type ListQueryInput,
   type PaginatedResult,
 } from "@/lib/list-query";
+import { buildProductSearchWhere } from "@/modules/products/search-where";
 import { isLowStock } from "@/shared/stock";
 
 export type StockListItem = {
   id: string;
   name: string;
   code: string;
+  active: boolean;
   productType: "STANDARD" | "SUPPLY" | "FRACTIONAL" | "COMBO";
   categoryName: string;
   closedQuantity: number;
@@ -39,9 +41,17 @@ export type StockMovementListItem = {
 };
 
 export type StockListInput = ListQueryInput & {
-  stockStatus?: "ALL" | "LOW" | "OK";
+  stockStatus?: "ALL" | "LOW" | "OK" | "ZERO" | "NONE";
+  status?: "ACTIVE" | "INACTIVE" | "ALL";
+  categoryId?: string;
+  productType?: "ALL" | "STANDARD" | "SUPPLY" | "FRACTIONAL" | "COMBO";
+  packaging?: "ALL" | "SELF" | "COMMERCIAL" | "LOOSE";
+  image?: "ALL" | "WITH" | "WITHOUT";
+  price?: "ALL" | "ZERO";
   movementType?: string;
 };
+
+const STOCK_PRODUCT_TYPES = ["STANDARD", "SUPPLY", "FRACTIONAL", "COMBO"] as const;
 
 export async function listStockItems(
   input: StockListInput = {},
@@ -52,21 +62,60 @@ export async function listStockItems(
     sortDir: input.sortDir ?? "asc",
   });
 
-  const where: Prisma.ProductWhereInput = {
-    active: true,
-    isDraft: false,
-    type: {
-      in: ["STANDARD", "SUPPLY", "FRACTIONAL", "COMBO"],
+  const and: Prisma.ProductWhereInput[] = [
+    { isDraft: false },
+    {
+      type:
+        input.productType &&
+        (STOCK_PRODUCT_TYPES as readonly string[]).includes(input.productType)
+          ? (input.productType as (typeof STOCK_PRODUCT_TYPES)[number])
+          : { in: [...STOCK_PRODUCT_TYPES] },
     },
-  };
+  ];
 
-  if (query.search) {
-    where.OR = [
-      { name: { contains: query.search, mode: "insensitive" } },
-      { code: { contains: query.search, mode: "insensitive" } },
-      { category: { name: { contains: query.search, mode: "insensitive" } } },
-    ];
+  if (input.status === "INACTIVE") {
+    and.push({ active: false });
+  } else if (input.status !== "ALL") {
+    and.push({ active: true });
   }
+
+  const searchWhere = buildProductSearchWhere(query.search);
+  if (searchWhere) and.push(searchWhere);
+
+  if (input.categoryId && input.categoryId !== "ALL") {
+    and.push({ categoryId: input.categoryId });
+  }
+
+  if (input.packaging === "SELF") {
+    and.push({
+      stockPackagingId: { not: null },
+      packagingConversionsAsParent: { none: {} },
+    });
+  } else if (input.packaging === "COMMERCIAL") {
+    and.push({ packagingConversionsAsParent: { some: {} } });
+  } else if (input.packaging === "LOOSE") {
+    and.push({
+      stockItemId: { not: null },
+      stockPackagingId: null,
+      packagingConversionsAsParent: { none: {} },
+    });
+  }
+
+  if (input.image === "WITH") {
+    and.push({ imageUrl: { not: null } }, { NOT: { imageUrl: "" } });
+  } else if (input.image === "WITHOUT") {
+    and.push({ OR: [{ imageUrl: null }, { imageUrl: "" }] });
+  }
+
+  if (input.price === "ZERO") {
+    and.push({ salePrice: 0 });
+  }
+
+  if (input.stockStatus === "NONE") {
+    and.push({ stockItemId: null });
+  }
+
+  const where: Prisma.ProductWhereInput = { AND: and };
 
   const orderBy: Prisma.ProductOrderByWithRelationInput =
     query.sortBy === "code"
@@ -125,6 +174,7 @@ export async function listStockItems(
       id: product.id,
       name: product.name,
       code: product.code,
+      active: product.active,
       productType: product.type as StockListItem["productType"],
       categoryName: product.category.name,
       closedQuantity,
@@ -144,10 +194,25 @@ export async function listStockItems(
     } satisfies StockListItem;
   });
 
+  const hasOwnStock = (item: StockListItem) =>
+    item.productType !== "FRACTIONAL" &&
+    item.productType !== "COMBO" &&
+    Boolean(item.stockItemId);
+
   if (input.stockStatus === "LOW") {
     items = items.filter((item) => item.isLow);
   } else if (input.stockStatus === "OK") {
-    items = items.filter((item) => !item.isLow);
+    items = items.filter(
+      (item) =>
+        hasOwnStock(item) &&
+        !item.isLow &&
+        item.closedQuantity + item.openQuantity > 0,
+    );
+  } else if (input.stockStatus === "ZERO") {
+    items = items.filter(
+      (item) =>
+        hasOwnStock(item) && item.closedQuantity + item.openQuantity <= 0,
+    );
   }
 
   if (query.sortBy === "stock") {

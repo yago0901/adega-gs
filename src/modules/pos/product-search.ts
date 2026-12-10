@@ -8,6 +8,7 @@ import {
   type ListQueryInput,
   type PaginatedResult,
 } from "@/lib/list-query";
+import { buildProductSearchWhere } from "@/modules/products/search-where";
 
 export type PosProductListItem = {
   id: string;
@@ -660,21 +661,9 @@ export async function searchPosProducts(
     },
   };
 
-  if (query.search) {
-    where.OR = [
-      {
-        name: {
-          contains: query.search,
-          mode: "insensitive",
-        },
-      },
-      {
-        code: {
-          contains: query.search,
-          mode: "insensitive",
-        },
-      },
-    ];
+  const searchWhere = buildProductSearchWhere(query.search);
+  if (searchWhere) {
+    where.AND = [searchWhere];
   }
 
   const orderBy: Prisma.ProductOrderByWithRelationInput =

@@ -126,23 +126,28 @@ export async function finalizeSaleRecord(
         };
       }
 
-      const requiredAddressFields = [
-        "zipCode",
-        "street",
-        "number",
-        "neighborhood",
-        "city",
-        "state",
-      ] as const;
-
-      for (const field of requiredAddressFields) {
+      for (const field of ["street", "number"] as const) {
         if (
           typeof deliveryAddress[field] !== "string" ||
           !deliveryAddress[field].trim()
         ) {
           return {
             success: false,
-            error: "Preencha todos os campos obrigatórios do endereço de entrega.",
+            error: "Preencha a rua e o número do endereço de entrega.",
+          };
+        }
+      }
+
+      for (const field of [
+        "zipCode",
+        "neighborhood",
+        "city",
+        "state",
+      ] as const) {
+        if (typeof deliveryAddress[field] !== "string") {
+          return {
+            success: false,
+            error: "Os dados do endereço de entrega são inválidos.",
           };
         }
       }
@@ -157,7 +162,10 @@ export async function finalizeSaleRecord(
         };
       }
 
-      if (deliveryAddress.state.trim().length !== 2) {
+      if (
+        deliveryAddress.state.trim() &&
+        deliveryAddress.state.trim().length !== 2
+      ) {
         return {
           success: false,
           error: "Informe uma UF válida para o endereço de entrega.",

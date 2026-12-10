@@ -146,14 +146,29 @@ export default function DeliverySetupModal({
                   : ""}
               </p>
 
-              <p className="mt-1 text-sm text-slate-600">
-                {currentAddress.neighborhood} · {currentAddress.city}/
-                {currentAddress.state}
-              </p>
+              {[
+                currentAddress.neighborhood,
+                [currentAddress.city, currentAddress.state]
+                  .filter(Boolean)
+                  .join("/"),
+              ].filter(Boolean).length > 0 ? (
+                <p className="mt-1 text-sm text-slate-600">
+                  {[
+                    currentAddress.neighborhood,
+                    [currentAddress.city, currentAddress.state]
+                      .filter(Boolean)
+                      .join("/"),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              ) : null}
 
-              <p className="mt-1 text-sm text-slate-600">
-                CEP {currentAddress.zipCode}
-              </p>
+              {currentAddress.zipCode ? (
+                <p className="mt-1 text-sm text-slate-600">
+                  CEP {currentAddress.zipCode}
+                </p>
+              ) : null}
 
               {currentAddress.reference ? (
                 <p className="mt-1 text-sm text-slate-500">

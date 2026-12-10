@@ -2,6 +2,7 @@
 
 import { requireModuleAccess } from "@/lib/permissions";
 import {
+  getHistoryMotoboySummary,
   listHistoryCashRegisters,
   listHistoryCredits,
   listHistorySales,
@@ -12,6 +13,13 @@ import { loadCashRegisterDetails } from "@/modules/history/queries";
 export async function listHistorySalesAction(input: HistoryListInput = {}) {
   await requireModuleAccess("HISTORY");
   return listHistorySales(input);
+}
+
+export async function getHistoryMotoboySummaryAction(
+  input: HistoryListInput = {},
+) {
+  await requireModuleAccess("HISTORY");
+  return getHistoryMotoboySummary(input);
 }
 
 export async function listHistoryCreditsAction(input: HistoryListInput = {}) {

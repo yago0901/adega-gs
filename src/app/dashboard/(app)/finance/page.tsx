@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import SignOutButton from "@/app/dashboard/sign-out-button";
 import { connection } from "next/server";
 
-import { Badge } from "@/components/ui/badge";
 import {
   Table,
   TableBody,
@@ -13,6 +12,8 @@ import {
 } from "@/components/ui/table";
 import { requireModuleAccess } from "@/lib/permissions";
 import { getFinanceOverview } from "@/modules/finance/queries";
+import { listHistoryCashRegisters } from "@/modules/history/list";
+import { CashRegistersSection } from "./cash-registers-section";
 import { PaymentFeesModal } from "./payment-fees-modal";
 
 export const metadata = {
@@ -30,14 +31,6 @@ const paymentLabels: Record<string, string> = {
   CREDIT_CARD: "Crédito",
   DEBIT_CARD: "Débito",
 };
-
-function formatDateTime(iso: string) {
-  return new Intl.DateTimeFormat("pt-BR", {
-    timeZone: "America/Sao_Paulo",
-    dateStyle: "short",
-    timeStyle: "short",
-  }).format(new Date(iso));
-}
 
 export default function FinancePage() {
   return (
@@ -57,7 +50,10 @@ async function FinanceContent() {
   await connection();
   await requireModuleAccess("FINANCE");
 
-  const data = await getFinanceOverview();
+  const [data, cashRegisters] = await Promise.all([
+    getFinanceOverview(),
+    listHistoryCashRegisters({ page: 1, pageSize: 10 }),
+  ]);
 
   const cashMovementHint =
     data.cashMovements.source === "OPEN_REGISTER"
@@ -193,83 +189,7 @@ async function FinanceContent() {
           </Table>
         </section>
 
-        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-100 px-5 py-4">
-            <h2 className="font-semibold">Sessões recentes de caixa</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Últimas aberturas e fechamentos registrados.
-            </p>
-          </div>
-
-          {data.recentCashRegisters.length === 0 ? (
-            <div className="p-12 text-center text-sm text-slate-500">
-              Nenhuma sessão de caixa registrada ainda.
-            </div>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Abertura</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Responsável</TableHead>
-                  <TableHead className="text-right">Troco inicial</TableHead>
-                  <TableHead className="text-right">Esperado</TableHead>
-                  <TableHead className="text-right">Contado</TableHead>
-                  <TableHead className="text-right">Diferença</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.recentCashRegisters.map((register) => (
-                  <TableRow key={register.id}>
-                    <TableCell className="text-sm">
-                      {formatDateTime(register.openedAt)}
-                      {register.closedAt ? (
-                        <p className="mt-0.5 text-xs text-slate-500">
-                          Fechado {formatDateTime(register.closedAt)}
-                        </p>
-                      ) : null}
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={
-                          register.status === "OPEN" ? "default" : "secondary"
-                        }
-                      >
-                        {register.status === "OPEN" ? "Aberto" : "Fechado"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-sm">
-                      {register.openedBy}
-                      {register.closedBy ? (
-                        <p className="mt-0.5 text-xs text-slate-500">
-                          Fechou: {register.closedBy}
-                        </p>
-                      ) : null}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {currency.format(register.openingAmount)}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {register.expectedAmount != null
-                        ? currency.format(register.expectedAmount)
-                        : "—"}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {register.countedAmount != null
-                        ? currency.format(register.countedAmount)
-                        : "—"}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {register.difference != null
-                        ? currency.format(register.difference)
-                        : "—"}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </section>
+        <CashRegistersSection initialData={cashRegisters} />
     </main>
   );
 }

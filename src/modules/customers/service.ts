@@ -67,9 +67,9 @@ export function parseCustomerAddresses(formData: FormData): CustomerAddressInput
       .replace(",", ".");
     const isDefault = Boolean(address.isDefault);
 
-    if (!street || !number || !neighborhood) {
+    if (!street || !number) {
       throw new Error(
-        `Preencha rua, número e bairro do endereço ${index + 1}.`,
+        `Preencha rua e número do endereço ${index + 1}.`,
       );
     }
 

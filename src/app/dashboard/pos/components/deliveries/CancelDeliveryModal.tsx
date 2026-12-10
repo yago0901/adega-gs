@@ -37,60 +37,42 @@ export function CancelDeliveryModal({
     useState<CancellationResolution>("REFUND");
   const [reason, setReason] = useState("");
   const [applyCreditToDebts, setApplyCreditToDebts] = useState(false);
+  const canUseCredit = Boolean(customerId) && prepaidAmount > 0;
   const [openDebtTotal, setOpenDebtTotal] = useState<number | null>(null);
-  const [loadingDebts, setLoadingDebts] = useState(false);
+  const [loadingDebts, setLoadingDebts] = useState(canUseCredit);
+  const [debtError, setDebtError] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    if (!customerId || prepaidAmount <= 0) return;
+
     let cancelled = false;
 
-    async function loadDebts() {
-      if (
-        resolution !== "CUSTOMER_CREDIT" ||
-        !customerId ||
-        prepaidAmount <= 0
-      ) {
-        setOpenDebtTotal(null);
-        setApplyCreditToDebts(false);
-        return;
-      }
-
-      setLoadingDebts(true);
-      setError("");
-
-      try {
-        const result = await getCustomerOpenDebts(customerId);
-
+    getCustomerOpenDebts(customerId)
+      .then((result) => {
         if (cancelled) return;
 
         if (!result.success) {
-          setOpenDebtTotal(null);
-          setError(result.error);
+          setDebtError(result.error);
           return;
         }
 
-        const total = Number(result.totalDebt);
-        setOpenDebtTotal(total);
-        setApplyCreditToDebts(false);
-      } catch {
+        setOpenDebtTotal(Number(result.totalDebt));
+      })
+      .catch(() => {
         if (!cancelled) {
-          setOpenDebtTotal(null);
-          setError("Não foi possível consultar as dívidas do cliente.");
+          setDebtError("Não foi possível consultar as dívidas do cliente.");
         }
-      } finally {
-        if (!cancelled) {
-          setLoadingDebts(false);
-        }
-      }
-    }
-
-    void loadDebts();
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDebts(false);
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [resolution, customerId, prepaidAmount]);
+  }, [customerId, prepaidAmount]);
 
   async function handleSubmit() {
     if (!reason.trim() || reason.trim().length < 3) {
@@ -126,11 +108,7 @@ export function CancelDeliveryModal({
   }
 
   const showDebtChoice =
-    resolution === "CUSTOMER_CREDIT" &&
-    prepaidAmount > 0 &&
-    Boolean(customerId) &&
-    openDebtTotal !== null &&
-    openDebtTotal > 0;
+    canUseCredit && openDebtTotal !== null && openDebtTotal > 0;
 
   return (
     <div
@@ -183,7 +161,10 @@ export function CancelDeliveryModal({
                 type="radio"
                 name="resolution"
                 checked={resolution === "REFUND"}
-                onChange={() => setResolution("REFUND")}
+                onChange={() => {
+                  setResolution("REFUND");
+                  setApplyCreditToDebts(false);
+                }}
                 className="mt-1 h-4 w-4 border-gray-300 text-blue-600"
               />
               <span>
@@ -207,8 +188,13 @@ export function CancelDeliveryModal({
               <input
                 type="radio"
                 name="resolution"
-                checked={resolution === "CUSTOMER_CREDIT"}
-                onChange={() => setResolution("CUSTOMER_CREDIT")}
+                checked={
+                  resolution === "CUSTOMER_CREDIT" && !applyCreditToDebts
+                }
+                onChange={() => {
+                  setResolution("CUSTOMER_CREDIT");
+                  setApplyCreditToDebts(false);
+                }}
                 disabled={prepaidAmount <= 0 || !customerName}
                 className="mt-1 h-4 w-4 border-gray-300 text-blue-600"
               />
@@ -225,64 +211,50 @@ export function CancelDeliveryModal({
                 </span>
               </span>
             </label>
-          </fieldset>
 
-          {resolution === "CUSTOMER_CREDIT" &&
-            prepaidAmount > 0 &&
-            customerId &&
-            loadingDebts && (
-              <p className="text-sm text-gray-500">
+            {showDebtChoice && (
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 hover:bg-amber-100">
+                <input
+                  type="radio"
+                  name="resolution"
+                  checked={
+                    resolution === "CUSTOMER_CREDIT" && applyCreditToDebts
+                  }
+                  onChange={() => {
+                    setResolution("CUSTOMER_CREDIT");
+                    setApplyCreditToDebts(true);
+                  }}
+                  className="mt-1 h-4 w-4 border-gray-300 text-blue-600"
+                />
+                <span>
+                  <span className="block font-medium text-gray-900">
+                    Abater nas dívidas do cliente
+                  </span>
+                  <span className="mt-1 block text-sm text-amber-800">
+                    O cliente deve{" "}
+                    <span className="font-semibold">
+                      {currency.format(openDebtTotal ?? 0)}
+                    </span>
+                    . O valor de{" "}
+                    <span className="font-semibold">
+                      {currency.format(prepaidAmount)}
+                    </span>{" "}
+                    será usado para abater as dívidas mais antigas.
+                  </span>
+                </span>
+              </label>
+            )}
+
+            {canUseCredit && loadingDebts && (
+              <p className="text-xs text-gray-400">
                 Verificando dívidas em aberto...
               </p>
             )}
 
-          {showDebtChoice && (
-            <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
-              <p className="text-sm font-semibold text-amber-900">
-                Este cliente possui dívidas em aberto
-              </p>
-              <p className="text-sm text-amber-800">
-                Saldo devedor:{" "}
-                <span className="font-semibold">
-                  {currency.format(openDebtTotal ?? 0)}
-                </span>
-                . Deseja abater o crédito de{" "}
-                <span className="font-semibold">
-                  {currency.format(prepaidAmount)}
-                </span>{" "}
-                nessas dívidas?
-              </p>
-
-              <fieldset className="space-y-2">
-                <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-amber-200 bg-white p-3">
-                  <input
-                    type="radio"
-                    name="apply-credit"
-                    checked={!applyCreditToDebts}
-                    onChange={() => setApplyCreditToDebts(false)}
-                    className="mt-1 h-4 w-4 border-gray-300 text-blue-600"
-                  />
-                  <span className="text-sm text-gray-700">
-                    Não — manter crédito e débito separados na conta do
-                    cliente
-                  </span>
-                </label>
-
-                <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-amber-200 bg-white p-3">
-                  <input
-                    type="radio"
-                    name="apply-credit"
-                    checked={applyCreditToDebts}
-                    onChange={() => setApplyCreditToDebts(true)}
-                    className="mt-1 h-4 w-4 border-gray-300 text-blue-600"
-                  />
-                  <span className="text-sm text-gray-700">
-                    Sim — abater o crédito nas dívidas mais antigas
-                  </span>
-                </label>
-              </fieldset>
-            </div>
-          )}
+            {canUseCredit && debtError && (
+              <p className="text-xs text-amber-700">{debtError}</p>
+            )}
+          </fieldset>
 
           <label className="block text-sm font-medium text-gray-700">
             Motivo do cancelamento *
@@ -316,7 +288,7 @@ export function CancelDeliveryModal({
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={submitting || isPending || loadingDebts}
+            disabled={submitting || isPending}
             className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting || isPending ? "Cancelando..." : "Confirmar cancelamento"}

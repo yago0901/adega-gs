@@ -55,19 +55,6 @@ export type FinancePaymentBreakdownRow = {
   netTotal: number;
 };
 
-export type FinanceCashRegisterRow = {
-  id: string;
-  status: "OPEN" | "CLOSED";
-  openingAmount: number;
-  expectedAmount: number | null;
-  countedAmount: number | null;
-  difference: number | null;
-  openedAt: string;
-  closedAt: string | null;
-  openedBy: string;
-  closedBy: string | null;
-};
-
 export type FinanceOverview = {
   completedSalesTotal: number;
   completedSalesCount: number;
@@ -78,7 +65,6 @@ export type FinanceOverview = {
   paymentFees: PaymentFeeMap;
   feesTotal: number;
   netReceivedTotal: number;
-  recentCashRegisters: FinanceCashRegisterRow[];
 };
 
 export async function getFinanceOverview(): Promise<FinanceOverview> {
@@ -90,7 +76,6 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
     fiadoAgg,
     fiadoCount,
     openRegister,
-    recentRegisters,
     salePaymentsToday,
     fiadoPaymentsToday,
     dayCashMovements,
@@ -131,15 +116,6 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
     prisma.cashRegister.findFirst({
       where: { status: "OPEN" },
       select: { id: true },
-    }),
-
-    prisma.cashRegister.findMany({
-      take: 10,
-      orderBy: { openedAt: "desc" },
-      include: {
-        openedBy: { select: { name: true } },
-        closedBy: { select: { name: true } },
-      },
     }),
 
     prisma.salePayment.groupBy({
@@ -244,24 +220,5 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
     paymentFees,
     feesTotal: Math.round(feesTotal * 100) / 100,
     netReceivedTotal,
-    recentCashRegisters: recentRegisters.map((register) => ({
-      id: register.id,
-      status: register.status,
-      openingAmount: Number(register.openingAmount),
-      expectedAmount:
-        register.expectedAmount !== null
-          ? Number(register.expectedAmount)
-          : null,
-      countedAmount:
-        register.countedAmount !== null
-          ? Number(register.countedAmount)
-          : null,
-      difference:
-        register.difference !== null ? Number(register.difference) : null,
-      openedAt: register.openedAt.toISOString(),
-      closedAt: register.closedAt?.toISOString() ?? null,
-      openedBy: register.openedBy.name,
-      closedBy: register.closedBy?.name ?? null,
-    })),
   };
 }

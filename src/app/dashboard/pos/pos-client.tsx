@@ -24,6 +24,7 @@ import {
   registerCashWithdrawal,
   searchPosProductsAction,
 } from "./actions";
+import CompositionSetupModal from "./CompositionSetupModal";
 import DeliverySetupModal from "./DeliverySetupModal";
 import OpeningConfirmationModal from "./OpeningConfirmationModal";
 import PaymentModal from "./PaymentModal";
@@ -333,6 +334,84 @@ type CartItem = {
   }[];
 };
 
+function isCompositionIncomplete(item: CartItem) {
+  if (!hasCompositionChoices(item.product)) return false;
+
+  if (!item.product.composition) return true;
+
+  const groups = item.product.composition.groups;
+
+  if (item.product.type === "COMBO") {
+    return groups.some((group) => {
+      const alternatives = group.alternatives ?? [];
+      const selected = alternatives.filter(
+        (alternative) =>
+          getComboGroupUnits(item.selections, group.id, alternative.id) > 0,
+      );
+
+      if (group.kind === "PRICE_VARIANT" && selected.length !== 1) {
+        return true;
+      }
+
+      return alternatives.some((alternative) => {
+        const units = getComboGroupUnits(
+          item.selections,
+          group.id,
+          alternative.id,
+        );
+        const minimum =
+          group.kind === "PRICE_VARIANT"
+            ? units > 0
+              ? Math.max(1, alternative.minQuantity)
+              : 0
+            : alternative.minQuantity;
+
+        return units > alternative.maxQuantity || units < minimum;
+      });
+    });
+  }
+
+  return groups.some((group) => {
+    const units = getComboGroupUnits(item.selections, group.id);
+    const max = group.maxQuantity ?? 1;
+    const selectedAlternativeIds = new Set(
+      item.selections
+        .filter((selection) => selection.groupId === group.id)
+        .map((selection) => selection.alternativeId)
+        .filter((alternativeId): alternativeId is string =>
+          Boolean(alternativeId),
+        ),
+    );
+
+    return (
+      units > max ||
+      units < group.minQuantity ||
+      selectedAlternativeIds.size > 1
+    );
+  });
+}
+
+function getCompositionSummary(item: CartItem) {
+  const groups = item.product.composition?.groups ?? [];
+
+  return item.selections
+    .map((selection) => {
+      const option = groups
+        .find((group) => group.id === selection.groupId)
+        ?.alternatives?.find(
+          (alternative) => alternative.id === selection.alternativeId,
+        )
+        ?.options.find((candidate) => candidate.id === selection.optionId);
+
+      if (!option) return null;
+
+      const quantity = selection.quantity ?? 1;
+      return quantity > 1 ? `${quantity}x ${option.name}` : option.name;
+    })
+    .filter((name): name is string => Boolean(name))
+    .join(" · ");
+}
+
 type BottleOpening = {
   kind: "BOTTLE";
   productId: string;
@@ -539,6 +618,9 @@ export default function PosClient({
   const [activeView, setActiveView] = useState<"SALES" | "DELIVERIES">("SALES");
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showDeliverySetupModal, setShowDeliverySetupModal] = useState(false);
+  const [compositionItemId, setCompositionItemId] = useState<string | null>(
+    null,
+  );
   const [showReceiveDebtModal, setShowReceiveDebtModal] = useState(false);
   const [isDelivery, setIsDelivery] = useState(false);
   const [temporaryAddress, setTemporaryAddress] =
@@ -842,69 +924,7 @@ export default function PosClient({
       (accountAmountCents === 0 || Boolean(selectedCustomerId))
     );
 
-  const hasIncompleteComposition = cart.some((item) => {
-    if (!hasCompositionChoices(item.product)) return false;
-
-    if (!item.product.composition) return true;
-
-    const groups = item.product.composition.groups;
-
-    if (item.product.type === "COMBO") {
-      return groups.some((group) => {
-        const alternatives = group.alternatives ?? [];
-        const selected = alternatives.filter(
-          (alternative) =>
-            getComboGroupUnits(
-              item.selections,
-              group.id,
-              alternative.id,
-            ) > 0,
-        );
-
-        if (group.kind === "PRICE_VARIANT" && selected.length !== 1) {
-          return true;
-        }
-
-        return alternatives.some((alternative) => {
-          const units = getComboGroupUnits(
-            item.selections,
-            group.id,
-            alternative.id,
-          );
-          const minimum =
-            group.kind === "PRICE_VARIANT"
-              ? units > 0
-                ? Math.max(1, alternative.minQuantity)
-                : 0
-              : alternative.minQuantity;
-
-          return (
-            units > alternative.maxQuantity ||
-            units < minimum
-          );
-        });
-      });
-    }
-
-    return groups.some((group) => {
-      const units = getComboGroupUnits(item.selections, group.id);
-      const max = group.maxQuantity ?? 1;
-      const selectedAlternativeIds = new Set(
-        item.selections
-          .filter((selection) => selection.groupId === group.id)
-          .map((selection) => selection.alternativeId)
-          .filter((alternativeId): alternativeId is string =>
-            Boolean(alternativeId),
-          ),
-      );
-
-      return (
-        units > max ||
-        units < group.minQuantity ||
-        selectedAlternativeIds.size > 1
-      );
-    });
-  });
+  const hasIncompleteComposition = cart.some(isCompositionIncomplete);
 
   function addProduct(product: Product) {
     if (Number(product.stock) <= 0 && !product.canOpenFromPackaging) {
@@ -2251,7 +2271,7 @@ export default function PosClient({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block text-sm font-medium text-gray-700">
-                    CEP *
+                    CEP
                   </label>
                   <input
                     value={temporaryAddressDraft.zipCode}
@@ -2282,7 +2302,6 @@ export default function PosClient({
                         state: address.state || current.state,
                       }));
                     }}
-                    required
                     maxLength={9}
                     placeholder="00000-000"
                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
@@ -2342,7 +2361,7 @@ export default function PosClient({
 
               <div>
                 <label className="mb-1 block text-sm font-medium text-gray-700">
-                  Bairro *
+                  Bairro
                 </label>
                 <input
                   value={temporaryAddressDraft.neighborhood}
@@ -2352,7 +2371,6 @@ export default function PosClient({
                       neighborhood: event.target.value,
                     }))
                   }
-                  required
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
                 />
               </div>
@@ -2360,7 +2378,7 @@ export default function PosClient({
               <div className="grid grid-cols-3 gap-3">
                 <div className="col-span-2">
                   <label className="mb-1 block text-sm font-medium text-gray-700">
-                    Cidade *
+                    Cidade
                   </label>
                   <input
                     value={temporaryAddressDraft.city}
@@ -2370,14 +2388,13 @@ export default function PosClient({
                         city: event.target.value,
                       }))
                     }
-                    required
                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
                   />
                 </div>
 
                 <div>
                   <label className="mb-1 block text-sm font-medium text-gray-700">
-                    UF *
+                    UF
                   </label>
                   <input
                     value={temporaryAddressDraft.state}
@@ -2387,7 +2404,6 @@ export default function PosClient({
                         state: event.target.value.toUpperCase(),
                       }))
                     }
-                    required
                     maxLength={2}
                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm uppercase outline-none focus:border-blue-500"
                   />
@@ -2483,7 +2499,7 @@ export default function PosClient({
                   setSearch(event.target.value);
                   setProductsPage(1);
                 }}
-                placeholder="Digite para filtrar produtos..."
+                placeholder="Buscar por nome, código, código de barras, categoria, tipo..."
                 disabled={isSaleAwaitingConfirmation}
                 className="h-11"
               />
@@ -2800,18 +2816,66 @@ export default function PosClient({
                         </p>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => removeProduct(item.id)}
-                        disabled={isSaleAwaitingConfirmation}
-                        className="text-sm text-red-600 hover:underline"
-                      >
-                        Remover
-                      </button>
+                      <div className="flex shrink-0 flex-col items-end gap-2">
+                        {hasCompositionChoices(item.product) ? (
+                          <button
+                            type="button"
+                            onClick={() => setCompositionItemId(item.id)}
+                            className={`rounded-lg border px-3 py-2 text-sm font-semibold transition ${
+                              isCompositionIncomplete(item)
+                                ? "border-slate-200 bg-white text-slate-700 hover:border-indigo-400 hover:text-indigo-700"
+                                : "border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700"
+                            }`}
+                          >
+                            {item.product.type === "COMBO"
+                              ? "Montar combo"
+                              : "Montar dose"}
+                          </button>
+                        ) : null}
+
+                        <button
+                          type="button"
+                          onClick={() => removeProduct(item.id)}
+                          disabled={isSaleAwaitingConfirmation}
+                          className="text-sm text-red-600 hover:underline"
+                        >
+                          Remover
+                        </button>
+                      </div>
                     </div>
 
                     {hasCompositionChoices(item.product) ? (
                       <div className="mt-3 space-y-3">
+                        {isCompositionIncomplete(item) ? (
+                          <p className="text-xs font-medium text-amber-700">
+                            {getCompositionSummary(item)
+                              ? `${getCompositionSummary(item)} · escolhas pendentes`
+                              : "Clique em montar para escolher as opções."}
+                          </p>
+                        ) : (
+                          <p className="text-xs text-slate-600">
+                            {getCompositionSummary(item) || "Sem escolhas adicionais."}
+                          </p>
+                        )}
+
+                        {compositionItemId === item.id && (
+                          <CompositionSetupModal
+                            title={
+                              item.product.type === "COMBO"
+                                ? "Montar combo"
+                                : "Montar dose"
+                            }
+                            productName={item.product.name}
+                            priceLabel={currency.format(
+                              getEffectiveUnitPrice(
+                                item.product,
+                                item.selections,
+                                item.selectedAlternatives,
+                              ),
+                            )}
+                            isComplete={!isCompositionIncomplete(item)}
+                            onClose={() => setCompositionItemId(null)}
+                          >
                         {item.product.type === "COMBO" && (
                           <p className="text-xs text-gray-500">
                             Escolha uma única alternativa de preço. Os
@@ -2958,6 +3022,8 @@ export default function PosClient({
                           <p className="text-sm text-red-600">
                             Este produto não possui composição cadastrada.
                           </p>
+                        )}
+                          </CompositionSetupModal>
                         )}
 
                         <div className="flex items-center gap-3 pt-1">

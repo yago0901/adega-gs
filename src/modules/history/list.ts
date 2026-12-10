@@ -29,6 +29,14 @@ export type HistorySaleItem = {
   cancelledAt: string | null;
   employee: string;
   customer: { name: string; phone: string } | null;
+  delivery: {
+    status: "PENDING" | "OUT_FOR_DELIVERY" | "COMPLETED" | "CANCELLED";
+    motoboyName: string | null;
+    fee: number;
+    address: string;
+    dispatchedAt: string | null;
+    returnedAt: string | null;
+  } | null;
   items: {
     id: string;
     productName: string;
@@ -38,6 +46,15 @@ export type HistorySaleItem = {
     unitPrice: number;
     total: number;
   }[];
+};
+
+export type HistoryMotoboySummaryItem = {
+  motoboyId: string | null;
+  motoboyName: string;
+  deliveries: number;
+  completed: number;
+  cancelled: number;
+  feeTotal: number;
 };
 
 export type HistoryCreditItem = {
@@ -69,26 +86,35 @@ export type HistoryCashRegisterItem = {
 export type HistoryListInput = ListQueryInput & {
   status?: string;
   payment?: string;
+  motoboyId?: string;
   tab?: "SALES" | "CREDITS" | "CASH_REGISTERS";
 };
 
+const saleInclude = {
+  user: { select: { name: true } },
+  customer: { select: { name: true, phone: true } },
+  items: true,
+  payments: true,
+  delivery: {
+    select: {
+      status: true,
+      fee: true,
+      dispatchedAt: true,
+      returnedAt: true,
+      motoboy: { select: { name: true } },
+      payments: {
+        select: { type: true, method: true, amount: true },
+      },
+    },
+  },
+  accountMovements: {
+    where: { type: "DEBIT" as const },
+    select: { amount: true },
+  },
+} satisfies Prisma.SaleInclude;
+
 function formatSale(
-  sale: Prisma.SaleGetPayload<{
-    include: {
-      user: { select: { name: true } };
-      customer: { select: { name: true; phone: true } };
-      items: true;
-      payments: true;
-      delivery: {
-        select: {
-          payments: {
-            select: { type: true; method: true; amount: true };
-          };
-        };
-      };
-      accountMovements: { where: { type: "DEBIT" }; select: { amount: true } };
-    };
-  }>,
+  sale: Prisma.SaleGetPayload<{ include: typeof saleInclude }>,
 ): HistorySaleItem {
   return {
     id: sale.id,
@@ -115,6 +141,23 @@ function formatSale(
     createdAt: sale.createdAt.toISOString(),
     cancelledAt: sale.cancelledAt?.toISOString() ?? null,
     employee: sale.user.name,
+    delivery: sale.delivery
+      ? {
+          status: sale.delivery.status,
+          motoboyName: sale.delivery.motoboy?.name ?? null,
+          fee: Number(sale.delivery.fee),
+          address: [
+            [sale.deliveryStreet, sale.deliveryNumber]
+              .filter(Boolean)
+              .join(", "),
+            sale.deliveryNeighborhood,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          dispatchedAt: sale.delivery.dispatchedAt?.toISOString() ?? null,
+          returnedAt: sale.delivery.returnedAt?.toISOString() ?? null,
+        }
+      : null,
     items: sale.items.map((item) => ({
       id: item.id,
       productName: item.productName,
@@ -133,15 +176,10 @@ function formatSale(
   };
 }
 
-export async function listHistorySales(
-  input: HistoryListInput = {},
-): Promise<PaginatedResult<HistorySaleItem>> {
-  const query = normalizeListQuery({
-    ...input,
-    sortBy: input.sortBy ?? "createdAt",
-    sortDir: input.sortDir ?? "desc",
-  });
-
+function buildHistorySalesWhere(
+  input: HistoryListInput,
+  query: ReturnType<typeof normalizeListQuery>,
+): Prisma.SaleWhereInput {
   const createdAt = parseDateRange(query.startDate, query.endDate);
   const where: Prisma.SaleWhereInput = {};
 
@@ -149,9 +187,15 @@ export async function listHistorySales(
     where.createdAt = createdAt;
   }
 
-  if (input.status === "DELIVERY") {
+  if (input.motoboyId === "NONE") {
+    where.delivery = { is: { motoboyId: null } };
+  } else if (input.motoboyId && input.motoboyId !== "ALL") {
+    where.delivery = { is: { motoboyId: input.motoboyId } };
+  } else if (input.status === "DELIVERY") {
     where.delivery = { isNot: null };
-  } else if (
+  }
+
+  if (
     input.status === "COMPLETED" ||
     input.status === "CANCELLED" ||
     input.status === "PENDING_DELIVERY"
@@ -196,6 +240,20 @@ export async function listHistorySales(
     ];
   }
 
+  return where;
+}
+
+export async function listHistorySales(
+  input: HistoryListInput = {},
+): Promise<PaginatedResult<HistorySaleItem>> {
+  const query = normalizeListQuery({
+    ...input,
+    sortBy: input.sortBy ?? "createdAt",
+    sortDir: input.sortDir ?? "desc",
+  });
+
+  const where = buildHistorySalesWhere(input, query);
+
   const orderBy: Prisma.SaleOrderByWithRelationInput =
     query.sortBy === "total"
       ? { total: query.sortDir }
@@ -203,29 +261,15 @@ export async function listHistorySales(
         ? { status: query.sortDir }
         : query.sortBy === "employee"
           ? { user: { name: query.sortDir } }
-          : { createdAt: query.sortDir };
+          : query.sortBy === "motoboy"
+            ? { delivery: { motoboy: { name: query.sortDir } } }
+            : { createdAt: query.sortDir };
 
   const [total, sales] = await Promise.all([
     prisma.sale.count({ where }),
     prisma.sale.findMany({
       where,
-      include: {
-        user: { select: { name: true } },
-        customer: { select: { name: true, phone: true } },
-        items: true,
-        payments: true,
-        delivery: {
-          select: {
-            payments: {
-              select: { type: true, method: true, amount: true },
-            },
-          },
-        },
-        accountMovements: {
-          where: { type: "DEBIT" },
-          select: { amount: true },
-        },
-      },
+      include: saleInclude,
       orderBy,
       skip: query.skip,
       take: query.take,
@@ -238,6 +282,65 @@ export async function listHistorySales(
     query.page,
     query.pageSize,
   );
+}
+
+export async function getHistoryMotoboySummary(
+  input: HistoryListInput = {},
+): Promise<HistoryMotoboySummaryItem[]> {
+  const query = normalizeListQuery(input);
+  const saleWhere = buildHistorySalesWhere(input, query);
+
+  const groups = await prisma.delivery.groupBy({
+    by: ["motoboyId", "status"],
+    where: { sale: saleWhere },
+    _count: { _all: true },
+    _sum: { fee: true },
+  });
+
+  const motoboyIds = groups
+    .map((group) => group.motoboyId)
+    .filter((id): id is string => Boolean(id));
+  const motoboys = motoboyIds.length
+    ? await prisma.motoboy.findMany({
+        where: { id: { in: motoboyIds } },
+        select: { id: true, name: true },
+      })
+    : [];
+  const names = new Map(motoboys.map((motoboy) => [motoboy.id, motoboy.name]));
+
+  const summary = new Map<string, HistoryMotoboySummaryItem>();
+
+  for (const group of groups) {
+    const key = group.motoboyId ?? "NONE";
+    const current = summary.get(key) ?? {
+      motoboyId: group.motoboyId,
+      motoboyName: group.motoboyId
+        ? (names.get(group.motoboyId) ?? "Motoboy removido")
+        : "Sem motoboy",
+      deliveries: 0,
+      completed: 0,
+      cancelled: 0,
+      feeTotal: 0,
+    };
+    const count = group._count._all;
+
+    if (group.status === "CANCELLED") {
+      current.cancelled += count;
+    } else {
+      current.deliveries += count;
+      current.feeTotal += Number(group._sum.fee ?? 0);
+      if (group.status === "COMPLETED") current.completed += count;
+    }
+
+    summary.set(key, current);
+  }
+
+  return Array.from(summary.values())
+    .map((item) => ({
+      ...item,
+      feeTotal: Math.round(item.feeTotal * 100) / 100,
+    }))
+    .sort((a, b) => b.deliveries - a.deliveries);
 }
 
 export async function listHistoryCredits(

@@ -10,14 +10,8 @@ import {
 import { ListPagination } from "@/components/data-table/list-pagination";
 import { SortableHeader } from "@/components/data-table/sortable-header";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -30,6 +24,12 @@ import { usePaginatedListState } from "@/hooks/use-paginated-list";
 import type { PaginatedResult } from "@/lib/list-query";
 import type { StockListItem } from "@/modules/stock/list";
 import {
+  buildCategoryOptions,
+  PRODUCT_TYPE_OPTIONS,
+  ProductFilterSelect,
+  type FilterOption,
+} from "../products/product-filter-select";
+import {
   listStockItemsAction,
   openCommercialPackaging,
   openStockBottle,
@@ -37,7 +37,60 @@ import {
 
 type StockListClientProps = {
   initial: PaginatedResult<StockListItem>;
+  categories: { id: string; name: string }[];
 };
+
+type StockFilters = {
+  status: "ACTIVE" | "INACTIVE" | "ALL";
+  categoryId: string;
+  productType: "ALL" | "STANDARD" | "SUPPLY" | "FRACTIONAL" | "COMBO";
+  stockStatus: "ALL" | "LOW" | "OK" | "ZERO" | "NONE";
+  packaging: "ALL" | "SELF" | "COMMERCIAL" | "LOOSE";
+  image: "ALL" | "WITH" | "WITHOUT";
+  price: "ALL" | "ZERO";
+};
+
+const defaultFilters: StockFilters = {
+  status: "ACTIVE",
+  categoryId: "ALL",
+  productType: "ALL",
+  stockStatus: "ALL",
+  packaging: "ALL",
+  image: "ALL",
+  price: "ALL",
+};
+
+const STATUS_OPTIONS: FilterOption[] = [
+  { value: "ACTIVE", label: "Ativos" },
+  { value: "INACTIVE", label: "Desativados" },
+  { value: "ALL", label: "Ativos e desativados" },
+];
+
+const STOCK_LEVEL_OPTIONS: FilterOption[] = [
+  { value: "ALL", label: "Todo o estoque" },
+  { value: "OK", label: "Estoque normal" },
+  { value: "LOW", label: "Estoque baixo" },
+  { value: "ZERO", label: "Sem estoque" },
+  { value: "NONE", label: "Sem vínculo de estoque" },
+];
+
+const PACKAGING_OPTIONS: FilterOption[] = [
+  { value: "ALL", label: "Todas as embalagens" },
+  { value: "SELF", label: "Garrafa (abre em ml)" },
+  { value: "COMMERCIAL", label: "Fardo / pacote" },
+  { value: "LOOSE", label: "Unidade / solto" },
+];
+
+const IMAGE_OPTIONS: FilterOption[] = [
+  { value: "ALL", label: "Com ou sem foto" },
+  { value: "WITH", label: "Com foto" },
+  { value: "WITHOUT", label: "Sem foto" },
+];
+
+const PRICE_OPTIONS: FilterOption[] = [
+  { value: "ALL", label: "Todos os preços" },
+  { value: "ZERO", label: "Preço zerado" },
+];
 
 function formatQuantity(value: number) {
   return value.toLocaleString("pt-BR", {
@@ -69,10 +122,21 @@ function getProductTypeLabel(type: StockListItem["productType"]) {
   }
 }
 
-export function StockListClient({ initial }: StockListClientProps) {
+export function StockListClient({
+  initial,
+  categories,
+}: StockListClientProps) {
   const queryClient = useQueryClient();
   const router = useRouter();
-  const [stockStatus, setStockStatus] = useState<"ALL" | "LOW" | "OK">("ALL");
+  const [stockFilters, setStockFilters] =
+    useState<StockFilters>(defaultFilters);
+  const categoryOptions = useMemo(
+    () => buildCategoryOptions(categories),
+    [categories],
+  );
+  const hasActiveFilters = (
+    Object.keys(defaultFilters) as (keyof StockFilters)[]
+  ).some((key) => stockFilters[key] !== defaultFilters[key]);
 
   const {
     search,
@@ -104,6 +168,22 @@ export function StockListClient({ initial }: StockListClientProps) {
     router.refresh();
   }
 
+  function updateFilter<K extends keyof StockFilters>(
+    key: K,
+    value: string,
+  ) {
+    resetPageAnd(() =>
+      setStockFilters((current) => ({
+        ...current,
+        [key]: value as StockFilters[K],
+      })),
+    );
+  }
+
+  function clearFilters() {
+    resetPageAnd(() => setStockFilters(defaultFilters));
+  }
+
   const filters = useMemo(
     () => ({
       search: debouncedSearch,
@@ -111,9 +191,9 @@ export function StockListClient({ initial }: StockListClientProps) {
       pageSize,
       sortBy,
       sortDir,
-      stockStatus,
+      ...stockFilters,
     }),
-    [debouncedSearch, page, pageSize, sortBy, sortDir, stockStatus],
+    [debouncedSearch, page, pageSize, sortBy, sortDir, stockFilters],
   );
 
   const query = useQuery({
@@ -123,7 +203,7 @@ export function StockListClient({ initial }: StockListClientProps) {
       page === 1 &&
       pageSize === 20 &&
       !debouncedSearch &&
-      stockStatus === "ALL" &&
+      !hasActiveFilters &&
       sortBy === "name" &&
       sortDir === "asc"
         ? initial
@@ -140,27 +220,69 @@ export function StockListClient({ initial }: StockListClientProps) {
         <Input
           value={search}
           onChange={(event) => onSearchChange(event.target.value)}
-          placeholder="Buscar por nome, código ou categoria..."
+          placeholder="Buscar por nome, código, código de barras, categoria, tipo..."
           className="max-w-md"
         />
+      </div>
 
-        <Select
-          value={stockStatus}
-          onValueChange={(value) =>
-            resetPageAnd(() =>
-              setStockStatus((value ?? "ALL") as "ALL" | "LOW" | "OK"),
-            )
-          }
-        >
-          <SelectTrigger className="w-[200px]">
-            <SelectValue placeholder="Situação" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="ALL">Todos os itens</SelectItem>
-            <SelectItem value="LOW">Estoque baixo</SelectItem>
-            <SelectItem value="OK">Estoque normal</SelectItem>
-          </SelectContent>
-        </Select>
+      <div className="flex flex-wrap items-center gap-3">
+        <ProductFilterSelect
+          ariaLabel="Situação do produto"
+          placeholder="Situação"
+          value={stockFilters.status}
+          options={STATUS_OPTIONS}
+          onChange={(value) => updateFilter("status", value)}
+        />
+        <ProductFilterSelect
+          ariaLabel="Categoria"
+          placeholder="Categoria"
+          value={stockFilters.categoryId}
+          options={categoryOptions}
+          onChange={(value) => updateFilter("categoryId", value)}
+        />
+        <ProductFilterSelect
+          ariaLabel="Tipo de produto"
+          placeholder="Tipo"
+          value={stockFilters.productType}
+          options={PRODUCT_TYPE_OPTIONS}
+          onChange={(value) => updateFilter("productType", value)}
+        />
+        <ProductFilterSelect
+          ariaLabel="Situação do estoque"
+          placeholder="Estoque"
+          className="w-[210px]"
+          value={stockFilters.stockStatus}
+          options={STOCK_LEVEL_OPTIONS}
+          onChange={(value) => updateFilter("stockStatus", value)}
+        />
+        <ProductFilterSelect
+          ariaLabel="Tipo de embalagem"
+          placeholder="Embalagem"
+          className="w-[210px]"
+          value={stockFilters.packaging}
+          options={PACKAGING_OPTIONS}
+          onChange={(value) => updateFilter("packaging", value)}
+        />
+        <ProductFilterSelect
+          ariaLabel="Foto do produto"
+          placeholder="Foto"
+          value={stockFilters.image}
+          options={IMAGE_OPTIONS}
+          onChange={(value) => updateFilter("image", value)}
+        />
+        <ProductFilterSelect
+          ariaLabel="Preço de venda"
+          placeholder="Preço"
+          value={stockFilters.price}
+          options={PRICE_OPTIONS}
+          onChange={(value) => updateFilter("price", value)}
+        />
+
+        {hasActiveFilters ? (
+          <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
+            Limpar filtros
+          </Button>
+        ) : null}
       </div>
 
       {query.isFetching && (
@@ -178,7 +300,7 @@ export function StockListClient({ initial }: StockListClientProps) {
 
         {items.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-500">
-            {search || stockStatus !== "ALL"
+            {search || hasActiveFilters
               ? "Nenhum item encontrado com os filtros atuais."
               : "Nenhum item de estoque cadastrado."}
           </div>
@@ -223,7 +345,14 @@ export function StockListClient({ initial }: StockListClientProps) {
               {items.map((product) => (
                 <TableRow key={product.id}>
                   <TableCell>
-                    <p className="font-semibold">{product.name}</p>
+                    <p className="font-semibold">
+                      {product.name}
+                      {!product.active && (
+                        <Badge variant="secondary" className="ml-2">
+                          Desativado
+                        </Badge>
+                      )}
+                    </p>
                     <p className="text-xs text-muted-foreground">
                       {product.code} · {getProductTypeLabel(product.productType)}
                     </p>

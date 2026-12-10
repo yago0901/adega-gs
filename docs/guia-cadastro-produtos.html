@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Guia de cadastro de produtos — Adega GS</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #1e293b; font-size: 11pt; line-height: 1.45; margin: 0; }
+  h1 { font-size: 22pt; margin: 0 0 4px; color: #0f172a; }
+  h2 { font-size: 15pt; margin: 26px 0 8px; padding-bottom: 4px; border-bottom: 2px solid #10b981; color: #0f172a; page-break-after: avoid; }
+  h3 { font-size: 12pt; margin: 16px 0 6px; color: #065f46; page-break-after: avoid; }
+  p { margin: 6px 0; }
+  .cover { padding: 18px 20px; border-radius: 12px; background: #ecfdf5; border: 1px solid #a7f3d0; margin-bottom: 14px; }
+  .cover p { color: #065f46; }
+  .muted { color: #64748b; font-size: 10pt; }
+  ol, ul { margin: 6px 0 6px 20px; padding: 0; }
+  li { margin: 3px 0; }
+  .field { font-weight: 600; color: #0f172a; }
+  .value { background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 4px; padding: 0 5px; font-family: Consolas, monospace; font-size: 10pt; }
+  .box { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px; margin: 10px 0; page-break-inside: avoid; }
+  .example { background: #f8fafc; }
+  .example .title { font-weight: 700; color: #0f172a; margin-bottom: 4px; }
+  .tip { background: #eff6ff; border-color: #bfdbfe; }
+  .tip .title { color: #1e40af; font-weight: 700; }
+  .warn { background: #fffbeb; border-color: #fde68a; }
+  .warn .title { color: #92400e; font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 10pt; page-break-inside: avoid; }
+  th, td { border: 1px solid #e2e8f0; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; }
+  .page-break { page-break-before: always; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <h1>Guia de cadastro de produtos</h1>
+  <p><strong>Adega GS</strong> — passo a passo com exemplos para cada tipo de produto.</p>
+</div>
+
+<h2>1. Visão geral</h2>
+<p>Todo produto é cadastrado em <span class="field">Produtos → Novo produto</span>. O campo
+<span class="field">Tipo de produto</span> define como o estoque é controlado:</p>
+
+<table>
+  <tr><th>Tipo</th><th>Quando usar</th><th>Exemplos</th></tr>
+  <tr><td><strong>Produto comum</strong></td><td>Itens vendidos como estão, com estoque próprio.</td><td>Corona Long Neck, Monster Lata, Whisky 1L, Fardo de Corona</td></tr>
+  <tr><td><strong>Descartável / insumo</strong></td><td>Itens usados no preparo ou na entrega.</td><td>Copo, canudo, tampa, gelo, limão</td></tr>
+  <tr><td><strong>Dose</strong></td><td>Bebida preparada que consome ingredientes de outros produtos.</td><td>Dose de 51, Caipirinha, Whisky com energético</td></tr>
+  <tr><td><strong>Combo</strong></td><td>Pacote formado por produtos inteiros.</td><td>Whisky + 4 energéticos + gelo</td></tr>
+</table>
+
+<h3>Ordem recomendada de cadastro</h3>
+<ol>
+  <li><strong>Categorias</strong> (ex.: Cervejas, Destilados, Drinks e caipirinhas).</li>
+  <li><strong>Produtos comuns e insumos</strong> — tudo que tem estoque físico.</li>
+  <li><strong>Fardos e caixas</strong> — depois da unidade avulsa que eles geram.</li>
+  <li><strong>Acréscimos</strong> — grupos de opções que o cliente escolhe (gelos, energéticos, bases).</li>
+  <li><strong>Doses</strong> e <strong>Combos</strong> — por último, porque usam os itens anteriores.</li>
+</ol>
+
+<div class="box tip">
+  <div class="title">Campos comuns a todos os tipos</div>
+  <ul>
+    <li><span class="field">Nome *</span> e <span class="field">Categoria *</span> são obrigatórios.</li>
+    <li><span class="field">Código</span> e <span class="field">Código de barras (EAN)</span> são opcionais, mas ajudam a achar o produto no PDV.</li>
+    <li><span class="field">Foto</span> é opcional e reduzida automaticamente.</li>
+    <li><span class="field">Preço de venda</span> é o valor cobrado no PDV. Em doses e combos é o <em>preço-base</em>, somado aos acréscimos escolhidos.</li>
+  </ul>
+</div>
+
+<h2>2. Produto comum sem embalagem (estoque direto)</h2>
+<p>Use para itens vendidos por unidade que não vêm de um fardo controlado no sistema.</p>
+<ol>
+  <li><span class="field">Tipo de produto</span>: <span class="value">Produto comum</span></li>
+  <li><span class="field">Tipo de controle de embalagem</span>: <span class="value">Sem embalagem / estoque direto</span></li>
+  <li><span class="field">Unidade de controle</span>: <span class="value">Unidade</span></li>
+  <li>Informe <span class="field">Estoque mínimo</span> e a <span class="field">Quantidade disponível</span> inicial.</li>
+  <li>Preencha o preço de venda e salve.</li>
+</ol>
+<div class="box example">
+  <div class="title">Exemplo: Corona Long Neck 330ML</div>
+  Tipo: Produto comum · Embalagem: Sem embalagem · Unidade: Unidade · Quantidade disponível: 24 · Preço: R$ 9,00.
+  <br/>No PDV: vende 1 unidade e baixa 1 do estoque.
+</div>
+
+<h2>3. Garrafa com controle em ml (embalagem do próprio produto)</h2>
+<p>Use para destilados que são vendidos <strong>em garrafa fechada</strong> e também <strong>em dose</strong>.
+O estoque fica em ml, e as garrafas fechadas são contadas à parte.</p>
+<ol>
+  <li><span class="field">Tipo de produto</span>: <span class="value">Produto comum</span></li>
+  <li><span class="field">Tipo de controle de embalagem</span>: <span class="value">Embalagem do próprio produto (ex.: whisky 1L)</span></li>
+  <li><span class="field">Unidade de controle</span>: <span class="value">Mililitros (ml)</span></li>
+  <li><span class="field">Nome da embalagem *</span>: ex. <span class="value">Garrafa 1L</span></li>
+  <li><span class="field">Quantidade por embalagem *</span>: ml de uma garrafa, ex. <span class="value">1000</span></li>
+  <li><span class="field">Embalagens fechadas</span>: quantas garrafas lacradas existem.</li>
+  <li><span class="field">Quantidade já aberta (ml)</span>: o que sobrou na garrafa aberta.</li>
+</ol>
+<div class="box example">
+  <div class="title">Exemplo: Pinga 51 1L</div>
+  Unidade: ml · Embalagem: Garrafa 1L · Quantidade por embalagem: 1000 · Embalagens fechadas: 6 · Já aberta: 400 ml.
+  <ul>
+    <li>Vender a <strong>garrafa inteira</strong> no PDV baixa 1 garrafa fechada (só libera se houver garrafa fechada).</li>
+    <li>Uma <strong>dose</strong> de 50 ml usa primeiro os 400 ml abertos. Se faltar ml aberto, o PDV avisa e abre uma garrafa fechada.</li>
+    <li>Se não houver ml aberto nem garrafa fechada, a venda é bloqueada.</li>
+  </ul>
+</div>
+
+<h2>4. Fardo ou caixa que gera unidades (embalagens e embalados)</h2>
+<p>Use quando você compra em fardo e vende tanto o fardo fechado quanto a unidade avulsa.</p>
+<ol>
+  <li><strong>Primeiro</strong> cadastre a unidade avulsa como <em>Produto comum sem embalagem</em> (seção 2).</li>
+  <li>Depois cadastre o fardo:
+    <ul>
+      <li><span class="field">Tipo de produto</span>: <span class="value">Produto comum</span></li>
+      <li><span class="field">Tipo de controle de embalagem</span>: <span class="value">Embalagens e embalados (ex.: fardo de latas)</span></li>
+      <li>Em <span class="field">Conversão para outro produto</span>, escolha a unidade em
+        <span class="field">Produto gerado pela embalagem</span> e informe a
+        <span class="field">Quantidade gerada ao abrir</span>.</li>
+      <li>Informe quantos fardos fechados existem.</li>
+    </ul>
+  </li>
+</ol>
+<div class="box example">
+  <div class="title">Exemplo: Fardo Corona Long Neck (24 un.)</div>
+  Produto gerado: Corona Long Neck 330ML · Quantidade gerada ao abrir: 24 · Embalagens disponíveis: 3.
+  <ul>
+    <li>Vender o fardo baixa 1 fardo; o estoque das unidades não muda.</li>
+    <li>Ao vender uma Corona avulsa sem unidade em estoque, o PDV pode abrir um fardo: tira 1 fardo e soma 24 unidades.</li>
+  </ul>
+</div>
+<div class="box tip">
+  <div class="title">Origens do produto</div>
+  Na própria unidade avulsa (modo Embalagens e embalados) também é possível indicar de quais embalagens ela pode sair,
+  com um fator para cada origem — útil quando a mesma lata vem em fardo de 6 e em caixa de 12.
+</div>
+
+<h2>5. Descartável / insumo</h2>
+<p>Itens que normalmente são consumidos por doses e combos (copo, canudo, tampa, gelo, frutas).</p>
+<ol>
+  <li><span class="field">Tipo de produto</span>: <span class="value">Descartável / insumo</span></li>
+  <li><span class="field">Unidade de controle</span>: <span class="value">Unidade</span> para copo, canudo e tampa;
+    <span class="value">Gramas (g)</span> para itens pesados (ex.: limão, açúcar);
+    <span class="value">Mililitros (ml)</span> para líquidos a granel.</li>
+  <li>Informe estoque mínimo e quantidade disponível.</li>
+</ol>
+<div class="box example">
+  <div class="title">Exemplos</div>
+  Copo 300ml (Unidade, 500 un.) · Canudo (Unidade, 1000 un.) · Gelo de coco (Unidade, 40 un.) · Limão (Gramas, 5000 g).
+</div>
+
+<div class="page-break"></div>
+
+<h2>6. Acréscimos (grupos reutilizáveis)</h2>
+<p>São as listas de opções que o atendente escolhe no PDV. Ficam em
+<span class="field">Produtos → Acréscimos</span> e são reaproveitadas por várias doses e combos.</p>
+<ol>
+  <li>Informe o <span class="field">Nome do grupo</span> (ex.: <span class="value">Gelos</span>).</li>
+  <li>Adicione os produtos do grupo e o <span class="field">Acréscimo (R$)</span> de cada um. Use R$ 0,00 quando não muda o preço.</li>
+  <li>Salve. O grupo passa a aparecer nas doses e combos.</li>
+</ol>
+<table>
+  <tr><th>Grupo</th><th>Produtos e acréscimos</th></tr>
+  <tr><td>Bases caipirinha</td><td>Pinga 51 (R$ 0,00) · Velho Barreiro (R$ 0,00) · Vodka (R$ 0,00)</td></tr>
+  <tr><td>Gelos</td><td>Gelo de coco (R$ 2,00) · Gelo de maracujá (R$ 2,00) · Gelo comum (R$ 0,00)</td></tr>
+  <tr><td>Energéticos — Monster</td><td>Monster Manga, Melancia, Tradicional, Ultra (R$ 0,00)</td></tr>
+  <tr><td>Descartáveis</td><td>Tampa (R$ 0,00) · Canudo (R$ 0,00)</td></tr>
+</table>
+
+<h2>7. Dose</h2>
+<p>A dose não tem estoque próprio: ela baixa os ingredientes. Existem duas partes:</p>
+<ul>
+  <li><span class="field">Consumo fixo por dose</span>: itens baixados <strong>sempre</strong>, sem escolha no PDV (ex.: copo, Corona).</li>
+  <li><span class="field">Ficha técnica da dose</span>: as <strong>escolhas</strong> do cliente, montadas com grupos de Acréscimos.</li>
+</ul>
+
+<h3>Tipos de grupo da ficha técnica</h3>
+<table>
+  <tr><th>Tipo do grupo</th><th>Para que serve</th></tr>
+  <tr><td>Grupo base</td><td>A bebida principal; o cliente escolhe exatamente 1.</td></tr>
+  <tr><td>Variação que define preço</td><td>Escolha que altera o preço (ex.: gelo saborizado). Permite ajuste de preço da alternativa.</td></tr>
+  <tr><td>Complemento sem alterar preço</td><td>Extras que não mudam o valor (ex.: tampa, canudo).</td></tr>
+</table>
+<p><span class="field">Regra de seleção</span>: <em>Obrigatório</em> exige ao menos 1 escolha; <em>Opcional</em> permite deixar em branco.
+<span class="field">Quantidade máxima</span> limita quantas opções o cliente pode escolher no grupo.</p>
+<p>Para garrafas controladas em ml, informe o <span class="field">Consumo da garrafa por dose (ml)</span> (ex.: 50).
+Para itens em unidade, cada escolha baixa 1 unidade.</p>
+
+<h3>Passo a passo</h3>
+<ol>
+  <li><span class="field">Tipo de produto</span>: <span class="value">Dose</span></li>
+  <li>Em <span class="field">Consumo fixo por dose</span>, clique em <em>+ Adicionar consumo fixo</em> e informe insumo e quantidade.</li>
+  <li>Clique em <em>+ Adicionar escolha da dose</em> para cada escolha do cliente: nome, tipo do grupo, regra e quantidade máxima.</li>
+  <li>Em cada escolha, selecione o <span class="field">Grupo de acréscimos reutilizável</span> e configure o consumo.</li>
+  <li>Informe o <span class="field">Preço-base de venda</span> e salve.</li>
+</ol>
+
+<div class="box example">
+  <div class="title">Exemplo 1: Caipirinha Corona — preço-base R$ 30,00</div>
+  <ul>
+    <li><strong>Consumo fixo:</strong> Corona Long Neck 330ML — 1 · Copo 500ml — 1</li>
+    <li><strong>Escolha 1 — Base</strong>: Grupo base · Obrigatório · Máx. 1 · Grupo <em>Bases caipirinha</em> · Consumo da garrafa por dose: 50 ml</li>
+    <li><strong>Escolha 2 — Gelo</strong>: Variação que define preço · Obrigatório · Máx. 1 · Grupo <em>Gelos</em></li>
+    <li><strong>Escolha 3 — Descartáveis</strong>: Complemento sem alterar preço · Opcional · Máx. 2 · Grupo <em>Descartáveis</em></li>
+  </ul>
+  Resultado no PDV: cliente escolhe 51 + gelo de coco + canudo → R$ 30,00 + R$ 2,00 = <strong>R$ 32,00</strong>.
+  O sistema baixa 1 Corona, 1 copo, 50 ml de 51, 1 gelo de coco e 1 canudo.
+</div>
+
+<div class="box example">
+  <div class="title">Exemplo 2: Dose de 51 com gelo — preço-base R$ 8,00</div>
+  <ul>
+    <li><strong>Consumo fixo:</strong> Copo 300ml — 1</li>
+    <li><strong>Escolha 1 — Pinga</strong>: Grupo base · Obrigatório · Grupo com a Pinga 51 · 50 ml por dose</li>
+    <li><strong>Escolha 2 — Gelo</strong>: Variação que define preço · Opcional · Grupo <em>Gelos</em></li>
+  </ul>
+</div>
+
+<div class="box warn">
+  <div class="title">Quando a dose aparece bloqueada no PDV</div>
+  A dose fica disponível pelo <strong>menor</strong> limite entre o consumo fixo e cada escolha obrigatória.
+  Basta <strong>uma</strong> opção de cada escolha obrigatória ter estoque. Exemplo: com 10 Coronas mas todos os Monsters zerados,
+  uma dose que exige Monster fica bloqueada.
+</div>
+
+<h2>8. Combo</h2>
+<p>O combo junta produtos inteiros. Tem duas partes:</p>
+<ul>
+  <li><span class="field">Produtos do combo</span>: itens fixos, sempre incluídos, com quantidade.</li>
+  <li><span class="field">Escolhas do cliente</span>: opções vindas de grupos de Acréscimos.
+    <em>Alternativas com preço próprio</em> definem o preço (o cliente escolhe uma);
+    <em>Complementos sem alterar o preço</em> são extras.</li>
+</ul>
+<ol>
+  <li><span class="field">Tipo de produto</span>: <span class="value">Combo</span></li>
+  <li>Em <span class="field">Produtos do combo</span>, adicione os itens fixos e a quantidade de cada um.</li>
+  <li>Em <span class="field">Escolhas do cliente</span>, crie cada escolha: nome, tipo, grupo reutilizável e quantidade máxima.</li>
+  <li>Informe o preço de venda e salve.</li>
+</ol>
+<div class="box example">
+  <div class="title">Exemplo: Combo Red Label + 4 energéticos — R$ 180,00</div>
+  <ul>
+    <li><strong>Produtos do combo:</strong> Whisky Red Label 1L — 1</li>
+    <li><strong>Escolha — Energético</strong>: Alternativas com preço próprio · Grupo <em>Energéticos — Monster</em> · Quantidade máxima: 4 · Ajuste: R$ 0,00</li>
+    <li><strong>Escolha — Gelo</strong>: Complementos sem alterar o preço · Grupo <em>Gelos</em> · Quantidade máxima: 2</li>
+  </ul>
+  No PDV o atendente escolhe, por exemplo, 2 Monster Manga + 2 Monster Ultra e 2 gelos de coco.
+</div>
+
+<h2>9. Vendendo doses e combos no PDV</h2>
+<ol>
+  <li>Adicione a dose ou o combo ao carrinho.</li>
+  <li>Ao lado do nome aparece o botão <strong>Montar dose</strong> / <strong>Montar combo</strong>. Enquanto faltar escolha obrigatória ele fica vazado.</li>
+  <li>Clique no botão: abre a janela com as escolhas (base, gelo, complementos). O preço atualiza conforme as opções.</li>
+  <li>Clique em <strong>Concluir</strong>. O botão fica preenchido e o resumo das escolhas aparece no carrinho.</li>
+  <li>A venda só pode ser finalizada quando todas as doses e combos estiverem montados.</li>
+</ol>
+
+<h2>10. Dicas finais</h2>
+<ul>
+  <li>Estoque físico (entrada, perda e abertura de garrafas) é controlado na página <strong>Estoque</strong>. Para garrafas, é possível lançar entrada ou perda em garrafas fechadas ou em ml abertos.</li>
+  <li>Produto desativado some do PDV, mas continua no cadastro.</li>
+  <li>Se um item de uma escolha acabar, ele some da lista no PDV; as outras opções continuam disponíveis.</li>
+</ul>
+
+<p class="muted" style="margin-top:24px">Adega GS — guia de cadastro de produtos.</p>
+</body>
+</html>

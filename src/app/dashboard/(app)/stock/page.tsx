@@ -4,6 +4,7 @@ import SignOutButton from "@/app/dashboard/sign-out-button";
 import { connection } from "next/server";
 
 import { requireModuleAccess } from "@/lib/permissions";
+import { listCategoriesByName } from "@/modules/products/queries";
 import { listStockItems } from "@/modules/stock/list";
 import { listActiveProductsWithStockDetails } from "@/modules/stock/queries";
 import { isLowStock } from "@/shared/stock";
@@ -42,9 +43,10 @@ async function StockContent() {
   await connection();
   await requireModuleAccess("STOCK");
 
-  const [products, initialStockItems] = await Promise.all([
+  const [products, initialStockItems, categories] = await Promise.all([
     listActiveProductsWithStockDetails(),
     listStockItems({ page: 1, pageSize: 20 }),
+    listCategoriesByName(),
   ]);
 
   const stockItems = products
@@ -148,7 +150,13 @@ async function StockContent() {
       </div>
 
       <div className="mt-8">
-        <StockListClient initial={initialStockItems} />
+        <StockListClient
+          initial={initialStockItems}
+          categories={categories.map((category) => ({
+            id: category.id,
+            name: category.name,
+          }))}
+        />
       </div>
 
       <section

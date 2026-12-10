@@ -268,7 +268,7 @@ export function CustomerAddressesFields({
               </label>
 
               <label className="text-sm font-medium">
-                Bairro *
+                Bairro
                 <input
                   value={address.neighborhood}
                   onChange={(event) =>
@@ -276,7 +276,6 @@ export function CustomerAddressesFields({
                       neighborhood: event.target.value,
                     })
                   }
-                  required
                   maxLength={100}
                   className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3"
                 />

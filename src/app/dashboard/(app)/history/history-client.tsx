@@ -34,6 +34,7 @@ import type { PaginatedResult } from "@/lib/list-query";
 import { getSaleCode } from "@/lib/sale-code";
 import {
   getCashRegisterDetailsAction,
+  getHistoryMotoboySummaryAction,
   listHistoryCashRegistersAction,
   listHistoryCreditsAction,
   listHistorySalesAction,
@@ -55,6 +56,14 @@ type HistoryClientProps = {
   initialSales: PaginatedResult<HistorySaleItem>;
   initialCredits: PaginatedResult<HistoryCreditItem>;
   initialCashRegisters: PaginatedResult<HistoryCashRegisterItem>;
+  motoboys: { id: string; name: string }[];
+};
+
+const deliveryStatusLabels: Record<string, string> = {
+  PENDING: "Aguardando saída",
+  OUT_FOR_DELIVERY: "Em rota",
+  COMPLETED: "Entregue",
+  CANCELLED: "Cancelada",
 };
 
 function getSalePayments(sale: HistorySaleItem) {
@@ -73,6 +82,7 @@ export function HistoryClient({
   initialSales,
   initialCredits,
   initialCashRegisters,
+  motoboys,
 }: HistoryClientProps) {
   const [tab, setTab] = useState<"SALES" | "CREDITS" | "CASH_REGISTERS">(
     "SALES",
@@ -80,6 +90,7 @@ export function HistoryClient({
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("ALL");
   const [payment, setPayment] = useState("ALL");
+  const [motoboyId, setMotoboyId] = useState("ALL");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [singleDay, setSingleDay] = useState(false);
@@ -103,6 +114,7 @@ export function HistoryClient({
       search: debouncedSearch,
       status,
       payment,
+      motoboyId: tab === "SALES" ? motoboyId : "ALL",
       startDate,
       endDate,
       page,
@@ -114,6 +126,8 @@ export function HistoryClient({
       debouncedSearch,
       status,
       payment,
+      motoboyId,
+      tab,
       startDate,
       endDate,
       page,
@@ -153,12 +167,41 @@ export function HistoryClient({
       !debouncedSearch &&
       status === "ALL" &&
       payment === "ALL" &&
+      motoboyId === "ALL" &&
       !startDate &&
       !endDate &&
       sortBy === "createdAt" &&
       sortDir === "desc"
         ? initialSales
         : undefined,
+    placeholderData: keepPreviousData,
+  });
+
+  const showMotoboySummary =
+    tab === "SALES" && (status === "DELIVERY" || motoboyId !== "ALL");
+
+  const motoboySummaryQuery = useQuery({
+    queryKey: [
+      "history-motoboy-summary",
+      {
+        search: filters.search,
+        status: filters.status,
+        payment: filters.payment,
+        motoboyId: filters.motoboyId,
+        startDate: filters.startDate,
+        endDate: filters.endDate,
+      },
+    ],
+    queryFn: () =>
+      getHistoryMotoboySummaryAction({
+        search: filters.search,
+        status: filters.status,
+        payment: filters.payment,
+        motoboyId: filters.motoboyId,
+        startDate: filters.startDate,
+        endDate: filters.endDate,
+      }),
+    enabled: showMotoboySummary,
     placeholderData: keepPreviousData,
   });
 
@@ -239,6 +282,7 @@ export function HistoryClient({
               setSortDir("desc");
               setStatus("ALL");
               setPayment("ALL");
+              setMotoboyId("ALL");
             }}
           >
             {label}
@@ -332,9 +376,81 @@ export function HistoryClient({
                 )}
               </SelectContent>
             </Select>
+
+            {tab === "SALES" && (
+              <Select
+                value={motoboyId}
+                onValueChange={(value) =>
+                  resetPageAnd(() => setMotoboyId(value ?? "ALL"))
+                }
+              >
+                <SelectTrigger className="w-full sm:w-[14rem]">
+                  <SelectValue placeholder="Motoboy" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">Todos os motoboys</SelectItem>
+                  <SelectItem value="NONE">Entregas sem motoboy</SelectItem>
+                  {motoboys.map((motoboy) => (
+                    <SelectItem key={motoboy.id} value={motoboy.id}>
+                      {motoboy.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </div>
         )}
       </section>
+
+      {showMotoboySummary && (
+        <section className="rounded-xl border bg-card p-5">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-semibold">Entregas por motoboy</h2>
+            <p className="text-xs text-muted-foreground">
+              Considera os filtros e o período selecionados. Entregas
+              canceladas não entram no total de taxas.
+            </p>
+          </div>
+
+          {(motoboySummaryQuery.data ?? []).length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {motoboySummaryQuery.isFetching
+                ? "Carregando resumo..."
+                : "Nenhuma entrega no período."}
+            </p>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {(motoboySummaryQuery.data ?? []).map((item) => (
+                <div
+                  key={item.motoboyId ?? "NONE"}
+                  className="rounded-lg border p-4"
+                >
+                  <p className="font-semibold">{item.motoboyName}</p>
+                  <p className="mt-1 text-2xl font-bold">
+                    {item.deliveries}{" "}
+                    <span className="text-sm font-medium text-muted-foreground">
+                      {item.deliveries === 1 ? "entrega" : "entregas"}
+                    </span>
+                  </p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {item.completed} entregue(s)
+                    {item.deliveries > item.completed
+                      ? ` · ${item.deliveries - item.completed} em andamento`
+                      : ""}
+                    {item.cancelled > 0
+                      ? ` · ${item.cancelled} cancelada(s)`
+                      : ""}
+                  </p>
+                  <p className="mt-2 text-sm">
+                    Taxas:{" "}
+                    <strong>{currency.format(item.feeTotal)}</strong>
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {isFetching && (
         <p className="text-xs text-muted-foreground">Atualizando lista...</p>
@@ -359,6 +475,15 @@ export function HistoryClient({
                   <SortableHeader
                     label="Funcionário"
                     column="employee"
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                    onSort={toggleSort}
+                  />
+                </TableHead>
+                <TableHead>
+                  <SortableHeader
+                    label="Entrega / Motoboy"
+                    column="motoboy"
                     sortBy={sortBy}
                     sortDir={sortDir}
                     onSort={toggleSort}
@@ -404,6 +529,25 @@ export function HistoryClient({
                         </p>
                       )}
                     </div>
+                  </TableCell>
+                  <TableCell>
+                    {sale.delivery ? (
+                      <div>
+                        <p className="font-medium">
+                          {sale.delivery.motoboyName ?? "Sem motoboy"}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {deliveryStatusLabels[sale.delivery.status] ??
+                            sale.delivery.status}
+                          {" · Taxa "}
+                          {currency.format(sale.delivery.fee)}
+                        </p>
+                      </div>
+                    ) : (
+                      <span className="text-sm text-muted-foreground">
+                        Balcão
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell>{paymentLabel(sale)}</TableCell>
                   <TableCell className="font-semibold">
@@ -633,6 +777,43 @@ export function HistoryClient({
               <p>
                 <strong>Pagamento:</strong> {paymentLabel(selectedSale)}
               </p>
+              {selectedSale.delivery && (
+                <div className="rounded-lg border p-3">
+                  <p>
+                    <strong>Motoboy:</strong>{" "}
+                    {selectedSale.delivery.motoboyName ?? "Sem motoboy"}
+                  </p>
+                  <p>
+                    <strong>Entrega:</strong>{" "}
+                    {deliveryStatusLabels[selectedSale.delivery.status] ??
+                      selectedSale.delivery.status}
+                    {" · Taxa "}
+                    {currency.format(selectedSale.delivery.fee)}
+                  </p>
+                  {selectedSale.delivery.address && (
+                    <p>
+                      <strong>Endereço:</strong>{" "}
+                      {selectedSale.delivery.address}
+                    </p>
+                  )}
+                  {selectedSale.delivery.dispatchedAt && (
+                    <p>
+                      <strong>Saída:</strong>{" "}
+                      {new Date(
+                        selectedSale.delivery.dispatchedAt,
+                      ).toLocaleString("pt-BR")}
+                    </p>
+                  )}
+                  {selectedSale.delivery.returnedAt && (
+                    <p>
+                      <strong>Retorno:</strong>{" "}
+                      {new Date(
+                        selectedSale.delivery.returnedAt,
+                      ).toLocaleString("pt-BR")}
+                    </p>
+                  )}
+                </div>
+              )}
               <div>
                 <strong>Itens:</strong>
                 <ul className="mt-1 list-disc pl-5">
