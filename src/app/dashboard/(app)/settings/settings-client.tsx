@@ -232,7 +232,7 @@ export function SettingsClient() {
               Baixe e deixe o agente rodando no PC do caixa. O sistema fala com
               ele em{" "}
               <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">
-                127.0.0.1:9101
+                127.0.0.1:9013
               </code>
               .
             </p>
