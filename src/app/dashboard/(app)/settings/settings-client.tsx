@@ -444,27 +444,6 @@ export function SettingsClient({
           </p>
         ) : null}
 
-        <ol className="mt-5 list-decimal space-y-1 pl-5 text-sm text-slate-600">
-          <li>Baixe o `.exe` e execute no computador do caixa.</li>
-          <li>Deixe o agente aberto (ele pode iniciar com o Windows).</li>
-          <li>
-            Confirme o status <strong>Online</strong> nesta tela.
-          </li>
-          <li>Salve a impressora abaixo e faça um teste.</li>
-          <li>
-            Se sumir a janela: use <strong>Encerrar agente</strong> e execute o
-            `.exe` de novo, ou <strong>Parar permanentemente</strong> para não
-            abrir mais no boot.
-          </li>
-        </ol>
-
-        {!online && !checking ? (
-          <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-            Agente offline. Se já baixou, abra o `.exe` neste PC. Para estes
-            botões novos de encerrar/parar, use a versão <strong>0.2.0+</strong>{" "}
-            do agente (gere um Release novo no GitHub se ainda estiver na 0.1.0).
-          </p>
-        ) : null}
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
