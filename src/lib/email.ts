@@ -1,5 +1,7 @@
 import "server-only";
 
+import { sendGmailMessage } from "@/lib/backup/google-gmail";
+import { getGoogleSendAccess } from "@/modules/backup/service";
 import nodemailer from "nodemailer";
 
 type SendEmailInput = {
@@ -87,18 +89,44 @@ async function sendWithResend(input: SendEmailInput) {
   return true;
 }
 
+async function sendWithLinkedGmail(input: SendEmailInput) {
+  const access = await getGoogleSendAccess();
+  if (!access) return false;
+
+  await sendGmailMessage({
+    accessToken: access.accessToken,
+    fromEmail: access.from,
+    to: input.to,
+    subject: input.subject,
+    text: input.text,
+    html: input.html,
+  });
+
+  return true;
+}
+
 /**
  * Ordem:
- * 1) SMTP (Gmail / Google Workspace) — preferido para a Adega
- * 2) Resend (opcional)
- * 3) log no console (dev)
+ * 1) Conta Google vinculada em Preferências (Gmail)
+ * 2) SMTP
+ * 3) Resend
+ * 4) log no console (dev)
  */
 export async function sendEmail(input: SendEmailInput): Promise<void> {
+  try {
+    if (await sendWithLinkedGmail(input)) return;
+  } catch (error) {
+    console.error(
+      "[email] Falha no Gmail vinculado:",
+      error instanceof Error ? error.message : error,
+    );
+  }
+
   if (await sendWithSmtp(input)) return;
   if (await sendWithResend(input)) return;
 
   console.info(
-    "[email:dev] E-mail não enviado (configure SMTP_* ou RESEND_API_KEY).",
+    "[email:dev] E-mail não enviado. Vincule a conta Google em Preferências ou configure SMTP_*.",
   );
   console.info(`[email:dev] Para: ${input.to}`);
   console.info(`[email:dev] Assunto: ${input.subject}`);

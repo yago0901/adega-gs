@@ -53,14 +53,15 @@ export async function GET(request: Request) {
     }
 
     const tokens = await exchangeAuthorizationCode(code);
-    const email = await saveGoogleConnection({
+    const connection = await saveGoogleConnection({
       tokens,
       userId: session.user.id,
     });
 
     return settingsRedirect({
       backup: "connected",
-      email,
+      email: connection.email,
+      gmail: connection.gmailSend ? "1" : "0",
     });
   } catch (error) {
     unstable_rethrow(error);

@@ -2,7 +2,18 @@ import { getServerAppUrl } from "@/lib/app-url";
 
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
-const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+
+export const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
+
+const GOOGLE_SCOPES = [
+  "https://www.googleapis.com/auth/userinfo.email",
+  "https://www.googleapis.com/auth/drive.file",
+  GMAIL_SEND_SCOPE,
+].join(" ");
+
+export function grantsGmailSend(scope: string | null | undefined) {
+  return (scope ?? "").split(/\s+/).includes(GMAIL_SEND_SCOPE);
+}
 
 export function getGoogleOAuthConfig() {
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
@@ -33,7 +44,7 @@ export function buildGoogleAuthUrl(state: string): string {
     client_id: clientId,
     redirect_uri: redirectUri,
     response_type: "code",
-    scope: DRIVE_FILE_SCOPE,
+    scope: GOOGLE_SCOPES,
     access_type: "offline",
     prompt: "consent",
     include_granted_scopes: "true",
@@ -99,6 +110,21 @@ export async function refreshAccessToken(
   }
 
   return (await response.json()) as GoogleTokenResponse;
+}
+
+export async function resolveGrantedScopes(
+  tokens: GoogleTokenResponse,
+): Promise<string | null> {
+  if (tokens.scope) return tokens.scope;
+
+  const response = await fetch(
+    `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(tokens.access_token)}`,
+  );
+
+  if (!response.ok) return null;
+
+  const data = (await response.json()) as { scope?: string };
+  return data.scope ?? null;
 }
 
 export async function fetchGoogleEmail(accessToken: string): Promise<string> {

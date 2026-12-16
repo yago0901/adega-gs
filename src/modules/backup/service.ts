@@ -9,7 +9,9 @@ import {
 } from "@/lib/backup/google-drive";
 import {
   fetchGoogleEmail,
+  grantsGmailSend,
   refreshAccessToken,
+  resolveGrantedScopes,
   type GoogleTokenResponse,
 } from "@/lib/backup/google-oauth";
 import { prisma } from "@/lib/prisma";
@@ -19,6 +21,7 @@ const CONNECTION_ID = "default";
 export type BackupStatus = {
   configured: boolean;
   connected: boolean;
+  emailReady: boolean;
   googleEmail: string | null;
   lastBackupAt: string | null;
   lastBackupFileName: string | null;
@@ -43,6 +46,7 @@ export async function getBackupStatus(): Promise<BackupStatus> {
     return {
       configured,
       connected: false,
+      emailReady: false,
       googleEmail: null,
       lastBackupAt: null,
       lastBackupFileName: null,
@@ -54,6 +58,7 @@ export async function getBackupStatus(): Promise<BackupStatus> {
   return {
     configured,
     connected: true,
+    emailReady: grantsGmailSend(row.grantedScopes),
     googleEmail: row.googleEmail,
     lastBackupAt: row.lastBackupAt?.toISOString() ?? null,
     lastBackupFileName: row.lastBackupFileName,
@@ -73,6 +78,7 @@ export async function saveGoogleConnection(input: {
   }
 
   const email = await fetchGoogleEmail(input.tokens.access_token);
+  const grantedScopes = await resolveGrantedScopes(input.tokens);
   const folderId = await ensureBackupFolder(input.tokens.access_token, null);
 
   await prisma.googleDriveBackup.upsert({
@@ -81,6 +87,7 @@ export async function saveGoogleConnection(input: {
       id: CONNECTION_ID,
       googleEmail: email,
       encryptedRefreshToken: encryptSecret(input.tokens.refresh_token),
+      grantedScopes,
       folderId,
       connectedByUserId: input.userId,
       lastBackupError: null,
@@ -88,6 +95,7 @@ export async function saveGoogleConnection(input: {
     update: {
       googleEmail: email,
       encryptedRefreshToken: encryptSecret(input.tokens.refresh_token),
+      grantedScopes,
       folderId,
       connectedByUserId: input.userId,
       connectedAt: new Date(),
@@ -95,7 +103,28 @@ export async function saveGoogleConnection(input: {
     },
   });
 
-  return email;
+  return {
+    email,
+    gmailSend: grantsGmailSend(grantedScopes),
+  };
+}
+
+export async function getGoogleSendAccess() {
+  const row = await prisma.googleDriveBackup.findUnique({
+    where: { id: CONNECTION_ID },
+  });
+
+  if (!row || !grantsGmailSend(row.grantedScopes)) {
+    return null;
+  }
+
+  const refreshToken = decryptSecret(row.encryptedRefreshToken);
+  const tokens = await refreshAccessToken(refreshToken);
+
+  return {
+    accessToken: tokens.access_token,
+    from: row.googleEmail,
+  };
 }
 
 export async function disconnectGoogleBackup() {

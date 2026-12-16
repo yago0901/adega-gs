@@ -901,6 +901,7 @@ model GoogleDriveBackup {
 
   googleEmail           String
   encryptedRefreshToken String
+  grantedScopes         String?
   folderId              String?
   lastBackupAt          DateTime?
   lastBackupFileId      String?

@@ -12,6 +12,7 @@ import {
 type BackupStatus = {
   configured: boolean;
   connected: boolean;
+  emailReady: boolean;
   googleEmail: string | null;
   lastBackupAt: string | null;
   lastBackupFileName: string | null;
@@ -110,8 +111,9 @@ export function BackupCard({
             Backup no Google Drive
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            Vincule a conta Google da adega para guardar cópias manuais dos
-            dados. Mantemos só o backup mais recente de cada mês.
+            A mesma conta Google guarda o backup e envia os e-mails do
+            sistema, como a redefinição de senha. No backup, fica só o arquivo
+            mais recente de cada mês.
           </p>
         </div>
 
@@ -131,6 +133,12 @@ export function BackupCard({
           <dt className="text-slate-500">Conta Google</dt>
           <dd className="mt-1 font-medium text-slate-900">
             {status?.googleEmail ?? "—"}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-slate-500">E-mail do sistema</dt>
+          <dd className="mt-1 font-medium text-slate-900">
+            {status?.emailReady ? "Liberado nesta conta" : "Ainda não liberado"}
           </dd>
         </div>
         <div>
@@ -161,6 +169,13 @@ export function BackupCard({
       {error ? (
         <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
           {error}
+        </p>
+      ) : null}
+
+      {connected && status && !status.emailReady ? (
+        <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          O vínculo atual só cobre o backup. Ative a Gmail API no Google Cloud
+          e clique em Liberar envio de e-mail para autorizar de novo.
         </p>
       ) : null}
 
@@ -199,6 +214,15 @@ export function BackupCard({
             </span>
           </Button>
         )}
+
+        {connected && status && !status.emailReady ? (
+          <Button
+            asChild
+            className="bg-emerald-600 hover:bg-emerald-700"
+          >
+            <a href="/api/backup/google/start">Liberar envio de e-mail</a>
+          </Button>
+        ) : null}
 
         {connected ? (
           <>
