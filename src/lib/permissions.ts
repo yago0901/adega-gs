@@ -5,6 +5,58 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
+export const ALL_MODULES = [
+  "POS",
+  "STOCK",
+  "EMPLOYEES",
+  "PRODUCTS",
+  "FINANCE",
+  "HISTORY",
+  "CUSTOMERS",
+  "FIADOS",
+  "MOTOBOYS",
+] as const;
+
+export type AppModule = (typeof ALL_MODULES)[number];
+
+export function canManageSystemBackup(user: {
+  role: string;
+  accesses: { module: string }[];
+}): boolean {
+  if (user.role === "ADMIN") return true;
+  const modules = new Set(user.accesses.map((access) => access.module));
+  return ALL_MODULES.every((module) => modules.has(module));
+}
+
+export async function requireBackupAccess() {
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
+
+  if (!session) {
+    redirect("/");
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: {
+      active: true,
+      role: true,
+      accesses: { select: { module: true } },
+    },
+  });
+
+  if (!user || !user.active) {
+    redirect("/");
+  }
+
+  if (!canManageSystemBackup(user)) {
+    redirect("/dashboard/settings");
+  }
+
+  return { session, user };
+}
+
 export async function requireModuleAccess(
   module:
     | "POS"

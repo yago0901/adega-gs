@@ -27,6 +27,7 @@ export type PrintSettings = {
 export type PrintAgentStatus = {
   online: boolean;
   version?: string;
+  autostart?: boolean;
 };
 
 export type WindowsPrinter = {
@@ -140,15 +141,118 @@ export async function fetchPrintAgentStatus(): Promise<PrintAgentStatus> {
     const data = (await response.json()) as {
       online?: boolean;
       version?: string;
+      autostart?: boolean;
     };
 
     return {
       online: Boolean(data.online ?? true),
       version: data.version,
+      autostart: data.autostart,
     };
   } catch {
     return { online: false };
   }
+}
+
+async function readAgentError(response: Response, fallback: string) {
+  const data = (await response.json().catch(() => null)) as {
+    error?: string;
+  } | null;
+
+  if (response.status === 404) {
+    return "Este agente é antigo (sem Encerrar/Parar). Baixe e execute a versão 0.2.0+.";
+  }
+
+  return data?.error || fallback;
+}
+
+export async function shutdownPrintAgent(): Promise<void> {
+  const response = await agentFetch("/shutdown", {
+    method: "POST",
+    body: "{}",
+    signal: AbortSignal.timeout(4000),
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await readAgentError(response, "Não foi possível encerrar o agente."),
+    );
+  }
+}
+
+/** Remove do inicializar do Windows e encerra o processo. */
+export async function disablePrintAgentPermanently(): Promise<void> {
+  const response = await agentFetch("/disable", {
+    method: "POST",
+    body: "{}",
+    signal: AbortSignal.timeout(5000),
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      await readAgentError(
+        response,
+        "Não foi possível parar o agente permanentemente.",
+      ),
+    );
+  }
+}
+
+/** True quando o agente em execução já tem as rotas de controle (0.2+). */
+export function printAgentSupportsControl(version?: string | null): boolean {
+  if (!version) return false;
+  const major = Number(String(version).split(".")[0]);
+  const minor = Number(String(version).split(".")[1] ?? "0");
+  if (Number.isNaN(major) || Number.isNaN(minor)) return false;
+  return major > 0 || minor >= 2;
+}
+
+/**
+ * Script Windows para forçar parada mesmo com agente antigo (sem /shutdown).
+ * Encerra o processo e, se pedido, remove do inicializar.
+ */
+export function buildForceStopAgentScript(options?: {
+  removeAutostart?: boolean;
+}): string {
+  const remove = options?.removeAutostart ?? false;
+  const lines = [
+    "@echo off",
+    "chcp 65001 >nul",
+    "echo Encerrando Adega Print Agent...",
+    "taskkill /IM adega-print-agent.exe /F >nul 2>&1",
+    "taskkill /IM adega-print-agent-0.2.0.exe /F >nul 2>&1",
+  ];
+
+  if (remove) {
+    lines.push(
+      'reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v AdegaPrintAgent /f >nul 2>&1',
+      "echo Removido do inicializar do Windows.",
+    );
+  }
+
+  lines.push(
+    "echo Pronto. Pode fechar esta janela.",
+    "timeout /t 3 >nul",
+  );
+
+  return `${lines.join("\r\n")}\r\n`;
+}
+
+export function downloadForceStopAgentScript(options?: {
+  removeAutostart?: boolean;
+}): void {
+  const content = buildForceStopAgentScript(options);
+  const blob = new Blob([content], { type: "application/octet-stream" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = options?.removeAutostart
+    ? "parar-agente-adega-permanente.bat"
+    : "encerrar-agente-adega.bat";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }
 
 export async function fetchPrintAgentPrinters(): Promise<WindowsPrinter[]> {

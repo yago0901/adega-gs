@@ -894,3 +894,20 @@ model PaymentMethodFee {
   percentFee Decimal       @default(0) @db.Decimal(5, 2)
   updatedAt  DateTime      @updatedAt
 }
+
+/// Conexão Google Drive para backup manual (uma por instalação).
+model GoogleDriveBackup {
+  id String @id @default("default")
+
+  googleEmail           String
+  encryptedRefreshToken String
+  folderId              String?
+  lastBackupAt          DateTime?
+  lastBackupFileId      String?
+  lastBackupFileName    String?
+  lastBackupError       String?
+
+  connectedByUserId String?
+  connectedAt       DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}

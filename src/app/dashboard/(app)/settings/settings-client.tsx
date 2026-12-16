@@ -14,18 +14,30 @@ import { BackupCard } from "./backup-card";
 import {
   PRINT_AGENT_DOWNLOAD_URL,
   PRINT_AGENT_REPO_URL,
+  disablePrintAgentPermanently,
+  downloadForceStopAgentScript,
   fetchPrintAgentPrinters,
   fetchPrintAgentStatus,
   loadPrintSettings,
+  printAgentSupportsControl,
   savePrintSettings,
   sendPrintAgentTest,
+  shutdownPrintAgent,
   type PrintSettings,
   type WindowsPrinter,
 } from "@/lib/print-agent";
 
 const subscribeNoop = () => () => {};
 
-export function SettingsClient() {
+export function SettingsClient({
+  canManageBackup,
+  backupFeedback = "",
+  backupError = "",
+}: {
+  canManageBackup: boolean;
+  backupFeedback?: string;
+  backupError?: string;
+}) {
   // Lê o localStorage no cliente; o formulário só aparece depois da hidratação,
   // então o HTML do servidor (placeholder) continua igual ao primeiro render.
   const [settings, setSettings] = useState<PrintSettings>(loadPrintSettings);
@@ -36,12 +48,17 @@ export function SettingsClient() {
   );
   const [online, setOnline] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
+  const [autostart, setAutostart] = useState(false);
   const [checking, setChecking] = useState(true);
   const [printers, setPrinters] = useState<WindowsPrinter[]>([]);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
+  const [agentFeedback, setAgentFeedback] = useState("");
+  const [agentError, setAgentError] = useState("");
   const [isSaving, startSaveTransition] = useTransition();
   const [isTesting, startTestTransition] = useTransition();
+  const [isStoppingAgent, startStopAgent] = useTransition();
+  const [isDisablingAgent, startDisableAgent] = useTransition();
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -59,6 +76,7 @@ export function SettingsClient() {
 
       setOnline(status.online);
       setVersion(status.version ?? null);
+      setAutostart(Boolean(status.autostart));
       setChecking(false);
 
       if (status.online) {
@@ -255,37 +273,176 @@ export function SettingsClient() {
           </div>
         </div>
 
-        <div className="mt-5 flex flex-wrap gap-3">
-          <a
-            href={PRINT_AGENT_DOWNLOAD_URL}
-            className="inline-flex items-center justify-center rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
-          >
-            Baixar agente (.exe)
-          </a>
+        <div className="mt-5 space-y-4">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Button
+              asChild
+              className="h-10 w-full bg-emerald-600 hover:bg-emerald-700"
+            >
+              <a href={PRINT_AGENT_DOWNLOAD_URL}>Baixar agente (.exe)</a>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-10 w-full"
+              disabled={checking}
+              onClick={() => {
+                setChecking(true);
+                void fetchPrintAgentStatus().then((status) => {
+                  setOnline(status.online);
+                  setVersion(status.version ?? null);
+                  setAutostart(Boolean(status.autostart));
+                  setChecking(false);
+                });
+              }}
+            >
+              Atualizar status
+            </Button>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Controle do agente
+              </p>
+              {online && autostart ? (
+                <span className="text-xs text-slate-500">
+                  Inicia com o Windows
+                </span>
+              ) : null}
+            </div>
+            {online && !printAgentSupportsControl(version) ? (
+              <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                Agente {version ?? "antigo"} sem API de controle. Use os botões
+                abaixo (baixam um `.bat`) ou baixe o agente 0.2.0+ e execute —
+                ele encerra o antigo sozinho.
+              </p>
+            ) : null}
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-10 w-full"
+                disabled={isStoppingAgent || isDisablingAgent || (!online && checking)}
+                onClick={() => {
+                  setAgentFeedback("");
+                  setAgentError("");
+
+                  if (online && printAgentSupportsControl(version)) {
+                    startStopAgent(async () => {
+                      try {
+                        await shutdownPrintAgent();
+                        setAgentFeedback(
+                          "Agente encerrado. Baixe e execute de novo quando quiser imprimir.",
+                        );
+                        setOnline(false);
+                        setVersion(null);
+                        setPrinters([]);
+                      } catch (err) {
+                        setAgentError(
+                          err instanceof Error
+                            ? err.message
+                            : "Falha ao encerrar o agente.",
+                        );
+                      }
+                    });
+                    return;
+                  }
+
+                  downloadForceStopAgentScript({ removeAutostart: false });
+                  setAgentFeedback(
+                    "Baixamos encerrar-agente-adega.bat. Execute o arquivo (duplo clique) para forçar o encerramento da versão antiga.",
+                  );
+                  window.setTimeout(() => {
+                    void fetchPrintAgentStatus().then((status) => {
+                      setOnline(status.online);
+                      setVersion(status.version ?? null);
+                      setAutostart(Boolean(status.autostart));
+                      if (!status.online) setPrinters([]);
+                    });
+                  }, 2500);
+                }}
+              >
+                {isStoppingAgent ? "Encerrando..." : "Encerrar"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-10 w-full border-red-200 text-red-700 hover:bg-red-50"
+                disabled={isStoppingAgent || isDisablingAgent || (!online && checking)}
+                onClick={() => {
+                  const ok = window.confirm(
+                    printAgentSupportsControl(version)
+                      ? "Isso remove o agente do inicializar do Windows e encerra agora. Ele só volta se alguém baixar e executar o .exe de novo. Continuar?"
+                      : "Vamos baixar um .bat que encerra qualquer versão do agente e remove do inicializar do Windows. Continuar?",
+                  );
+                  if (!ok) return;
+
+                  setAgentFeedback("");
+                  setAgentError("");
+
+                  if (online && printAgentSupportsControl(version)) {
+                    startDisableAgent(async () => {
+                      try {
+                        await disablePrintAgentPermanently();
+                        setAgentFeedback(
+                          "Agente parado permanentemente: removido do inicializar e encerrado.",
+                        );
+                        setOnline(false);
+                        setVersion(null);
+                        setAutostart(false);
+                        setPrinters([]);
+                      } catch (err) {
+                        setAgentError(
+                          err instanceof Error
+                            ? err.message
+                            : "Falha ao parar o agente permanentemente.",
+                        );
+                      }
+                    });
+                    return;
+                  }
+
+                  downloadForceStopAgentScript({ removeAutostart: true });
+                  setAgentFeedback(
+                    "Baixamos parar-agente-adega-permanente.bat. Execute o arquivo para encerrar e tirar do inicializar.",
+                  );
+                  window.setTimeout(() => {
+                    void fetchPrintAgentStatus().then((status) => {
+                      setOnline(status.online);
+                      setVersion(status.version ?? null);
+                      setAutostart(Boolean(status.autostart));
+                      if (!status.online) setPrinters([]);
+                    });
+                  }, 2500);
+                }}
+              >
+                {isDisablingAgent ? "Parando..." : "Parar permanentemente"}
+              </Button>
+            </div>
+          </div>
+
           <a
             href={PRINT_AGENT_REPO_URL}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center justify-center rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-block text-sm font-medium text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline"
           >
-            Ver no GitHub
+            Ver código no GitHub
           </a>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={checking}
-            onClick={() => {
-              setChecking(true);
-              void fetchPrintAgentStatus().then((status) => {
-                setOnline(status.online);
-                setVersion(status.version ?? null);
-                setChecking(false);
-              });
-            }}
-          >
-            Atualizar status
-          </Button>
         </div>
+
+        {agentFeedback ? (
+          <p className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+            {agentFeedback}
+          </p>
+        ) : null}
+
+        {agentError ? (
+          <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+            {agentError}
+          </p>
+        ) : null}
 
         <ol className="mt-5 list-decimal space-y-1 pl-5 text-sm text-slate-600">
           <li>Baixe o `.exe` e execute no computador do caixa.</li>
@@ -294,13 +451,18 @@ export function SettingsClient() {
             Confirme o status <strong>Online</strong> nesta tela.
           </li>
           <li>Salve a impressora abaixo e faça um teste.</li>
+          <li>
+            Se sumir a janela: use <strong>Encerrar agente</strong> e execute o
+            `.exe` de novo, ou <strong>Parar permanentemente</strong> para não
+            abrir mais no boot.
+          </li>
         </ol>
 
         {!online && !checking ? (
           <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-            Agente offline. Se já baixou, abra o `.exe` neste PC. O download
-            precisa de um Release no GitHub com o arquivo{" "}
-            <code>adega-print-agent.exe</code>.
+            Agente offline. Se já baixou, abra o `.exe` neste PC. Para estes
+            botões novos de encerrar/parar, use a versão <strong>0.2.0+</strong>{" "}
+            do agente (gere um Release novo no GitHub se ainda estiver na 0.1.0).
           </p>
         ) : null}
       </section>
@@ -507,7 +669,11 @@ export function SettingsClient() {
         )}
       </section>
 
-      <BackupCard />
+      <BackupCard
+        canManage={canManageBackup}
+        initialFeedback={backupFeedback}
+        initialError={backupError}
+      />
     </div>
   );
 }

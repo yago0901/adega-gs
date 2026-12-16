@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 
 import { auth } from "@/lib/auth";
+import { canManageSystemBackup } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { SettingsClient } from "./settings-client";
 
@@ -12,7 +13,22 @@ export const metadata = {
   title: "Preferências | Adega GS",
 };
 
-export default function SettingsPage() {
+type SettingsSearchParams = Promise<{
+  backup?: string | string[];
+  message?: string | string[];
+  email?: string | string[];
+}>;
+
+function firstParam(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0] ?? "";
+  return value ?? "";
+}
+
+export default function SettingsPage({
+  searchParams,
+}: {
+  searchParams: SettingsSearchParams;
+}) {
   return (
     <Suspense
       fallback={
@@ -21,12 +37,16 @@ export default function SettingsPage() {
         </div>
       }
     >
-      <SettingsContent />
+      <SettingsContent searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function SettingsContent() {
+async function SettingsContent({
+  searchParams,
+}: {
+  searchParams: SettingsSearchParams;
+}) {
   await connection();
 
   const session = await auth.api.getSession({
@@ -54,20 +74,41 @@ async function SettingsContent() {
     redirect("/");
   }
 
+  const canManageBackup = canManageSystemBackup(user);
+  const params = await searchParams;
+  const backupFlag = firstParam(params.backup);
+  const email = firstParam(params.email);
+  const message = firstParam(params.message);
+
+  let backupFeedback = "";
+  let backupError = "";
+  if (backupFlag === "connected") {
+    backupFeedback = email
+      ? `Conta Google vinculada: ${email}`
+      : "Conta Google vinculada com sucesso.";
+  } else if (backupFlag === "error") {
+    backupError = message || "Falha ao vincular a conta Google.";
+  }
+
   return (
     <main className="max-w-6xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Preferências</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Senha, impressão do caixa, agente de impressão e backup do sistema.
+            Senha, impressão do caixa, agente de impressão
+            {canManageBackup ? " e backup do sistema" : ""}.
           </p>
         </div>
 
         <SignOutButton />
       </div>
 
-      <SettingsClient />
+      <SettingsClient
+        canManageBackup={canManageBackup}
+        backupFeedback={backupFeedback}
+        backupError={backupError}
+      />
     </main>
   );
 }

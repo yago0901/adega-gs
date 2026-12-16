@@ -25,7 +25,9 @@ function getPrismaClient() {
     typeof (cached as { paymentMethodFee?: unknown }).paymentMethodFee !==
       "undefined" &&
     typeof (cached as { productSurchargeGroup?: unknown })
-      .productSurchargeGroup !== "undefined"
+      .productSurchargeGroup !== "undefined" &&
+    typeof (cached as { googleDriveBackup?: unknown }).googleDriveBackup !==
+      "undefined"
   ) {
     return cached;
   }
