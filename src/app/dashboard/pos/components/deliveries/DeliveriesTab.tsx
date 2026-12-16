@@ -12,6 +12,8 @@ import {
   completeDelivery,
   dispatchDelivery,
 } from "@/app/dashboard/pos/actions";
+import { printCompletedDelivery } from "@/lib/print-sale";
+import { pushPosToast } from "../../pos-toast";
 
 export type DeliveryOrder = {
   id: string;
@@ -153,6 +155,51 @@ export function DeliveriesTab({
           [delivery.id]: result.error,
         }));
         return;
+      }
+
+      const address =
+        delivery.sale.deliveryStreet && delivery.sale.deliveryNumber
+          ? {
+              street: delivery.sale.deliveryStreet,
+              number: delivery.sale.deliveryNumber,
+              complement: delivery.sale.deliveryComplement,
+              neighborhood: delivery.sale.deliveryNeighborhood ?? "",
+              city: delivery.sale.deliveryCity ?? "",
+              state: delivery.sale.deliveryState ?? "",
+              zipCode: delivery.sale.deliveryZipCode,
+              reference: delivery.sale.deliveryReference,
+            }
+          : null;
+
+      try {
+        await printCompletedDelivery({
+          saleId: delivery.sale.id,
+          customerName: delivery.sale.customer?.name ?? "Consumidor",
+          customerPhone: delivery.sale.customer?.phone,
+          address,
+          motoboyName: delivery.motoboy?.name,
+          items: delivery.sale.items.map((item) => ({
+            name: item.productName,
+            qty: Number(item.quantity),
+            unitPrice: Number(item.unitPrice),
+          })),
+          total: Number(delivery.sale.total),
+          payments: delivery.payments.map((payment) => ({
+            type: payment.type,
+            method: payment.method,
+            amount: Number(payment.amount),
+          })),
+          cashReceived: Number(delivery.predictedCashReceived),
+          changeAmount: Number(delivery.predictedChangeAmount),
+          deliveryFee: Number(delivery.sale.deliveryFee),
+        });
+      } catch (error) {
+        pushPosToast(
+          error instanceof Error
+            ? `Entrega concluída, mas a impressão falhou: ${error.message}`
+            : "Entrega concluída, mas a impressão falhou.",
+          "error",
+        );
       }
 
       router.refresh();

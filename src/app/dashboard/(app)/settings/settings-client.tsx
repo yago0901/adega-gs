@@ -563,25 +563,17 @@ export function SettingsClient({
                     </option>
                     {settings.shareName &&
                     !printers.some(
-                      (printer) =>
-                        (printer.shareName || printer.name) ===
-                        settings.shareName,
+                      (printer) => printer.name === settings.shareName,
                     ) ? (
                       <option value={settings.shareName}>
                         {settings.shareName} (salva neste PC)
                       </option>
                     ) : null}
-                    {printers.map((printer) => {
-                      const value = printer.shareName || printer.name;
-                      return (
-                        <option key={`${printer.name}:${value}`} value={value}>
-                          {printer.name}
-                          {printer.shareName
-                            ? ` (${printer.shareName})`
-                            : " — use o nome da impressora"}
-                        </option>
-                      );
-                    })}
+                    {printers.map((printer) => (
+                      <option key={printer.name} value={printer.name}>
+                        {printer.name}
+                      </option>
+                    ))}
                   </select>
                 </label>
 
@@ -590,13 +582,12 @@ export function SettingsClient({
                     Com o agente online, a lista de impressoras instaladas neste
                     Windows aparece automaticamente.
                   </p>
-                ) : printers.some((printer) => !printer.shareName) ? (
+                ) : (
                   <p className="text-sm text-slate-500">
-                    Impressoras sem compartilhamento usam o próprio nome. Se o
-                    teste falhar, compartilhe a impressora no Windows e
-                    atualize o status.
+                    A impressora USB recebe o cupom pelo nome no Windows. Não
+                    precisa compartilhar na rede.
                   </p>
-                ) : null}
+                )}
               </div>
             )}
 

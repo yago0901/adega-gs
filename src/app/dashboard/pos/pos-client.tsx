@@ -12,6 +12,7 @@ import {
   centsToDecimalString,
   decimalStringToCents,
 } from "@/lib/currency";
+import { printRegisteredSale } from "@/lib/print-sale";
 import { getSaleCode } from "@/lib/sale-code";
 import { fetchAddressByCep, formatCep } from "@/lib/via-cep";
 import { signOut } from "@/lib/auth-client";
@@ -1164,6 +1165,63 @@ export default function PosClient({
             Number(result.total),
           )}`,
         );
+
+        const customer = customers.find((item) => item.id === customerId);
+        const accountValue = Number(saleAccountAmount) || 0;
+        const saleTotal = Number(result.total);
+        const paid = (
+          saleIsDelivery ? saleDeliveryPayments : salePayments
+        ).reduce((sum, payment) => sum + Number(payment.amount), 0);
+        const cashReceived = (
+          saleIsDelivery
+            ? saleDeliveryPayments.filter(
+                (payment) =>
+                  payment.type === "TO_COLLECT" && payment.method === "CASH",
+              )
+            : salePayments.filter((payment) => payment.paymentMethod === "CASH")
+        ).reduce((sum, payment) => sum + Number(payment.amount), 0);
+
+        try {
+          await printRegisteredSale({
+            saleId: result.saleId,
+            customerName: customer?.name ?? "Consumidor",
+            customerPhone: customer?.phone,
+            items: cart.map((item) => ({
+              name: [item.product.name, getCompositionSummary(item)]
+                .filter(Boolean)
+                .join(" · "),
+              qty: item.quantity,
+              unitPrice: getEffectiveUnitPrice(
+                item.product,
+                item.selections,
+                item.selectedAlternatives,
+              ),
+            })),
+            total: saleTotal,
+            counterPayments: salePayments.map((payment) => ({
+              method: payment.paymentMethod,
+              amount: Number(payment.amount),
+            })),
+            deliveryPayments: saleDeliveryPayments.map((payment) => ({
+              type: payment.type,
+              method: payment.method,
+              amount: Number(payment.amount),
+            })),
+            cashReceived,
+            changeAmount: Math.max(0, paid + accountValue - saleTotal),
+            accountAmount: accountValue,
+            deliveryFee: Number(saleDeliveryAddress?.deliveryFee ?? 0),
+            address: saleDeliveryAddress,
+            isDelivery: saleIsDelivery,
+          });
+        } catch (error) {
+          showToast(
+            error instanceof Error
+              ? `Venda registrada, mas a impressão falhou: ${error.message}`
+              : "Venda registrada, mas a impressão falhou.",
+            "error",
+          );
+        }
 
         setPendingOpenings([]);
         setPendingSaleItems(null);

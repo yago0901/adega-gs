@@ -273,6 +273,42 @@ export async function fetchPrintAgentPrinters(): Promise<WindowsPrinter[]> {
   return data.printers ?? [];
 }
 
+export async function sendPrintJobs(
+  jobs: Array<{ type: "cupom" | "entrega" | "entrega_concluida"; payload: unknown }>,
+) {
+  const settings = loadPrintSettings();
+  const printer = toAgentPrinterConfig(settings);
+
+  if (printer.connection === "tcp" && !printer.host) {
+    throw new Error("Informe o IP da impressora em Preferências.");
+  }
+
+  if (printer.connection === "spooler" && !printer.shareName) {
+    throw new Error("Selecione a impressora em Preferências.");
+  }
+
+  for (const job of jobs) {
+    const response = await agentFetch("/print", {
+      method: "POST",
+      body: JSON.stringify({
+        id: crypto.randomUUID(),
+        type: job.type,
+        printer,
+        payload: job.payload,
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+
+    const data = (await response.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+
+    if (!response.ok) {
+      throw new Error(data?.error || "Falha ao imprimir.");
+    }
+  }
+}
+
 export async function sendPrintAgentTest(settings: PrintSettings) {
   const printer = toAgentPrinterConfig(settings);
 
