@@ -131,6 +131,20 @@ export function LoginForm() {
         <p className="mt-8 text-center text-xs text-gray-500">
           Acesso restrito aos funcionários.
         </p>
+        <p className="mt-3 flex justify-center gap-4 text-xs">
+          <Link
+            href="/privacy-policy"
+            className="text-gray-500 transition hover:text-emerald-400"
+          >
+            Privacidade
+          </Link>
+          <Link
+            href="/public-services"
+            className="text-gray-500 transition hover:text-emerald-400"
+          >
+            Serviços
+          </Link>
+        </p>
       </section>
     </main>
   );
