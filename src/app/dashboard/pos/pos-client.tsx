@@ -665,6 +665,8 @@ export default function PosClient({
     null,
   );
   const [showReceiveDebtModal, setShowReceiveDebtModal] = useState(false);
+  const [showManageCashModal, setShowManageCashModal] = useState(false);
+  const [manageCashNotice, setManageCashNotice] = useState("");
   const [isDelivery, setIsDelivery] = useState(false);
   const [temporaryAddress, setTemporaryAddress] =
     useState<DeliveryAddress | null>(null);
@@ -980,6 +982,7 @@ export default function PosClient({
         showCloseModal ||
         Boolean(cashMovementType) ||
         showReceiveDebtModal ||
+        showManageCashModal ||
         showPaymentModal ||
         showDeliverySetupModal ||
         Boolean(compositionItemId) ||
@@ -1046,6 +1049,7 @@ export default function PosClient({
     showCloseModal,
     cashMovementType,
     showReceiveDebtModal,
+    showManageCashModal,
     showPaymentModal,
     showDeliverySetupModal,
     compositionItemId,
@@ -2299,15 +2303,6 @@ export default function PosClient({
                   aria-hidden
                 />
                 {cashRegister ? cashRegister.name : "Nenhum caixa selecionado"}
-                {cashRegister ? (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCashRegisterId(null)}
-                    className="ml-1 rounded px-1 text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline"
-                  >
-                    Trocar caixa
-                  </button>
-                ) : null}
               </p>
             </div>
           </div>
@@ -2339,6 +2334,20 @@ export default function PosClient({
           </nav>
 
           <div className="ml-auto flex flex-wrap items-center gap-2">
+            {canManageCashRegister && cashRegister ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpeningError("");
+                  setManageCashNotice("");
+                  setShowManageCashModal(true);
+                }}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                Gerenciar caixa
+              </button>
+            ) : null}
+
             {activeView === "SALES" && cashRegister ? (
               <button
                 type="button"
@@ -2694,6 +2703,185 @@ export default function PosClient({
                   Salvar endereço
                 </button>
               </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showManageCashModal && canManageCashRegister && cashRegister && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setShowManageCashModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="manage-cash-register-title"
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2
+                  id="manage-cash-register-title"
+                  className="text-xl font-bold text-gray-900"
+                >
+                  Gerenciar caixas
+                </h2>
+                <p className="mt-1 text-sm text-gray-600">
+                  Abra um novo caixa para outro computador ou troque o caixa
+                  ativo neste PC.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowManageCashModal(false)}
+                className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                aria-label="Fechar"
+              >
+                ×
+              </button>
+            </div>
+
+            {manageCashNotice ? (
+              <p
+                role="status"
+                className="mt-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800"
+              >
+                {manageCashNotice}
+              </p>
+            ) : null}
+
+            <div className="mt-4">
+              <h3 className="text-sm font-semibold text-slate-700">
+                Caixas abertos ({openCashRegisters.length})
+              </h3>
+              <ul className="mt-2 space-y-2">
+                {openCashRegisters.map((register) => {
+                  const isCurrent = register.id === cashRegister.id;
+                  return (
+                    <li key={register.id}>
+                      <button
+                        type="button"
+                        disabled={isCurrent}
+                        onClick={() => {
+                          setSelectedCashRegisterId(register.id);
+                          setShowManageCashModal(false);
+                        }}
+                        className={`flex w-full items-center justify-between gap-3 rounded-lg border px-4 py-3 text-left transition ${
+                          isCurrent
+                            ? "border-emerald-300 bg-emerald-50/70"
+                            : "border-slate-200 hover:border-blue-400 hover:bg-blue-50"
+                        }`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block font-semibold text-slate-900">
+                            {register.name}
+                          </span>
+                          <span className="block text-xs text-slate-500">
+                            Aberto por {register.openedByName} em{" "}
+                            {cashRegisterOpenedAtFormatter.format(
+                              new Date(register.openedAt),
+                            )}
+                          </span>
+                        </span>
+                        <span
+                          className={`shrink-0 text-xs font-semibold ${
+                            isCurrent ? "text-emerald-700" : "text-blue-600"
+                          }`}
+                        >
+                          {isCurrent ? "Em uso" : "Trocar para este"}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+
+            <form
+              className="mt-6 space-y-4 border-t border-slate-100 pt-5"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setOpeningError("");
+                setManageCashNotice("");
+
+                startOpeningTransition(async () => {
+                  const result = await openCashRegister(
+                    openingName,
+                    openingAmount,
+                  );
+
+                  if (!result.success) {
+                    setOpeningError(result.error);
+                    return;
+                  }
+
+                  const createdName = openingName.trim();
+                  setOpeningName("");
+                  setOpeningAmount("0.00");
+                  setManageCashNotice(
+                    `Caixa "${createdName}" aberto! Ele já pode ser selecionado em outros computadores.`,
+                  );
+                  router.refresh();
+                });
+              }}
+            >
+              <h3 className="font-semibold text-slate-900">
+                Abrir novo caixa
+              </h3>
+
+              <div>
+                <label
+                  htmlFor="manageOpeningName"
+                  className="mb-2 block text-sm font-medium text-gray-700"
+                >
+                  Nome do caixa
+                </label>
+                <Input
+                  id="manageOpeningName"
+                  value={openingName}
+                  onChange={(event) => setOpeningName(event.target.value)}
+                  placeholder="Ex.: Caixa 2, Balcão"
+                  maxLength={40}
+                  disabled={isOpeningPending}
+                  className="h-12"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="manageOpeningAmount"
+                  className="mb-2 block text-sm font-medium text-gray-700"
+                >
+                  Dinheiro inicial na gaveta (R$)
+                </label>
+
+                <CurrencyInput
+                  id="manageOpeningAmount"
+                  value={decimalStringToCents(openingAmount)}
+                  onValueChange={(cents) =>
+                    setOpeningAmount(centsToDecimalString(cents) || "0.00")
+                  }
+                  allowZero
+                  disabled={isOpeningPending}
+                  className="w-full rounded-lg border border-gray-300 px-4 py-3 text-lg outline-none focus:border-blue-500"
+                />
+              </div>
+
+              {openingError && (
+                <p role="alert" className="text-sm text-red-600">
+                  {openingError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={isOpeningPending || !openingName.trim()}
+                className="w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isOpeningPending ? "Abrindo caixa..." : "Abrir novo caixa"}
+              </button>
             </form>
           </div>
         </div>

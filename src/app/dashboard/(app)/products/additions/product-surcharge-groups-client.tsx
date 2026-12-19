@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { SearchableProductMultiSelect } from "../searchable-product-multi-select";
 import {
   createProductSurchargeGroupAction,
@@ -38,6 +38,7 @@ export function ProductSurchargeGroupsClient({ initialGroups }: Props) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [isPending, startTransition] = useTransition();
+  const formRef = useRef<HTMLFormElement>(null);
 
   function startCreate() {
     setEditingId(null);
@@ -45,6 +46,7 @@ export function ProductSurchargeGroupsClient({ initialGroups }: Props) {
     setOptions([]);
     setError("");
     setNotice("");
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   function startEdit(group: SurchargeGroup) {
@@ -53,6 +55,7 @@ export function ProductSurchargeGroupsClient({ initialGroups }: Props) {
     setOptions(group.options.map((option) => ({ ...option })));
     setError("");
     setNotice("");
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   function saveGroup(event: React.FormEvent<HTMLFormElement>) {
@@ -66,7 +69,9 @@ export function ProductSurchargeGroupsClient({ initialGroups }: Props) {
       JSON.stringify(
         options.map((option) => ({
           productId: option.productId,
-          priceSurcharge: Number(option.priceSurcharge || 0),
+          priceSurcharge: Number(
+            String(option.priceSurcharge || "0").replace(",", "."),
+          ),
         })),
       ),
     );
@@ -191,8 +196,11 @@ export function ProductSurchargeGroupsClient({ initialGroups }: Props) {
       )}
 
       <form
+        ref={formRef}
         onSubmit={saveGroup}
-        className="space-y-4 rounded-xl border bg-white p-4 sm:p-6"
+        className={`space-y-4 rounded-xl border bg-white p-4 sm:p-6 ${
+          editingId ? "border-emerald-500 ring-2 ring-emerald-100" : ""
+        }`}
       >
         <h2 className="font-semibold">
           {editingId ? "Editar grupo" : "Cadastrar grupo"}

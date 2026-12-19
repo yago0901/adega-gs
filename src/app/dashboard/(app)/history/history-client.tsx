@@ -32,6 +32,7 @@ import type {
 } from "@/modules/history/list";
 import type { PaginatedResult } from "@/lib/list-query";
 import { getSaleCode } from "@/lib/sale-code";
+import { printRegisteredSale } from "@/lib/print-sale";
 import {
   getCashRegisterDetailsAction,
   getHistoryMotoboySummaryAction,
@@ -101,6 +102,11 @@ export function HistoryClient({
   const [selectedSale, setSelectedSale] = useState<HistorySaleItem | null>(
     null,
   );
+  const [printingSale, setPrintingSale] = useState(false);
+  const [printFeedback, setPrintFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
   const [selectedCredit, setSelectedCredit] =
     useState<HistoryCreditItem | null>(null);
   const [selectedCashRegisterId, setSelectedCashRegisterId] = useState<
@@ -744,7 +750,10 @@ export function HistoryClient({
       {selectedSale && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          onClick={() => setSelectedSale(null)}
+          onClick={() => {
+            setSelectedSale(null);
+            setPrintFeedback(null);
+          }}
         >
           <div
             className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-background p-6"
@@ -830,6 +839,89 @@ export function HistoryClient({
               <p className="text-lg font-bold">
                 Total: {currency.format(selectedSale.total)}
               </p>
+
+              {printFeedback && (
+                <p
+                  role="status"
+                  className={`rounded-lg px-3 py-2 text-xs font-medium ${
+                    printFeedback.type === "error"
+                      ? "bg-red-50 text-red-700"
+                      : "bg-emerald-50 text-emerald-700"
+                  }`}
+                >
+                  {printFeedback.text}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={printingSale}
+                  onClick={async () => {
+                    setPrintingSale(true);
+                    setPrintFeedback(null);
+                    try {
+                      await printRegisteredSale({
+                        saleId: selectedSale.id,
+                        createdAt: selectedSale.createdAt,
+                        customerName:
+                          selectedSale.customer?.name ?? "Consumidor",
+                        customerPhone: selectedSale.customer?.phone ?? null,
+                        items: selectedSale.items.map((item) => ({
+                          name: item.productName,
+                          qty: item.quantity,
+                          unitPrice: item.unitPrice,
+                        })),
+                        total: selectedSale.total,
+                        counterPayments: selectedSale.payments.map((p) => ({
+                          method: p.paymentMethod,
+                          amount: p.amount,
+                        })),
+                        deliveryPayments: selectedSale.deliveryPayments.map(
+                          (p) => ({
+                            type: p.deliveryType ?? "TO_COLLECT",
+                            method: p.paymentMethod,
+                            amount: p.amount,
+                          }),
+                        ),
+                        cashReceived: selectedSale.cashReceived,
+                        changeAmount: selectedSale.changeAmount,
+                        accountAmount: selectedSale.accountAmount,
+                        deliveryFee: selectedSale.deliveryFee,
+                        address: selectedSale.delivery?.address
+                          ? {
+                              street: selectedSale.delivery.address,
+                              number: "",
+                              neighborhood: "",
+                              city: "",
+                              state: "",
+                            }
+                          : null,
+                        motoboyName: selectedSale.delivery?.motoboyName ?? null,
+                        isDelivery: selectedSale.isDelivery,
+                      });
+
+                      setPrintFeedback({
+                        type: "success",
+                        text: "Enviado para a impressora.",
+                      });
+                    } catch (error) {
+                      setPrintFeedback({
+                        type: "error",
+                        text:
+                          error instanceof Error
+                            ? error.message
+                            : "Não foi possível enviar para a impressora.",
+                      });
+                    } finally {
+                      setPrintingSale(false);
+                    }
+                  }}
+                >
+                  {printingSale ? "Imprimindo..." : "Imprimir"}
+                </Button>
+              </div>
             </div>
           </div>
         </div>
