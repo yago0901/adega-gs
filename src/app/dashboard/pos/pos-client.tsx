@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -967,6 +968,95 @@ export default function PosClient({
     );
 
   const hasIncompleteComposition = cart.some(isCompositionIncomplete);
+  const hasDeliveryAddress = Boolean(currentDeliveryAddress);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (!cashRegister) return;
+
+      const hasBlockingModal =
+        Boolean(closeSummary) ||
+        showCloseModal ||
+        Boolean(cashMovementType) ||
+        showReceiveDebtModal ||
+        showPaymentModal ||
+        showDeliverySetupModal ||
+        Boolean(compositionItemId) ||
+        isSaleAwaitingConfirmation;
+
+      if (hasBlockingModal) return;
+
+      if (event.key === "F3") {
+        event.preventDefault();
+        setActiveView("SALES");
+        return;
+      }
+
+      if (event.key === "F4") {
+        event.preventDefault();
+        setActiveView("DELIVERIES");
+        return;
+      }
+
+      if (event.key === "F5") {
+        event.preventDefault();
+        setActiveView("SALES");
+        setShowCustomerSection(true);
+        setShowCustomerOptions(true);
+        window.setTimeout(() => {
+          document.getElementById("customerSearch")?.focus();
+        }, 0);
+        return;
+      }
+
+      if (event.key === "F2") {
+        event.preventDefault();
+        setActiveView("SALES");
+
+        if (cart.length === 0) {
+          showToast("Adicione ao menos um item antes de ir para o pagamento.", "error");
+          return;
+        }
+
+        if (hasIncompleteComposition) {
+          showToast(
+            "Configure todas as opções obrigatórias das doses antes de ir para o pagamento.",
+            "error",
+          );
+          return;
+        }
+
+        if (isDelivery && (!selectedCustomerId || !hasDeliveryAddress)) {
+          showToast("Informe um endereço de entrega antes de pagar.", "error");
+          return;
+        }
+
+        if (!isPending) {
+          setShowPaymentModal(true);
+        }
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    cashRegister,
+    closeSummary,
+    showCloseModal,
+    cashMovementType,
+    showReceiveDebtModal,
+    showPaymentModal,
+    showDeliverySetupModal,
+    compositionItemId,
+    isSaleAwaitingConfirmation,
+    cart.length,
+    hasIncompleteComposition,
+    isDelivery,
+    selectedCustomerId,
+    hasDeliveryAddress,
+    isPending,
+  ]);
 
   function addProduct(product: Product) {
     if (Number(product.stock) <= 0 && !product.canOpenFromPackaging) {
@@ -2232,7 +2322,7 @@ export default function PosClient({
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              Vendas
+              Vendas <span className="ml-1 text-xs opacity-60">F3</span>
             </button>
 
             <button
@@ -2244,7 +2334,7 @@ export default function PosClient({
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              Entregas
+              Entregas <span className="ml-1 text-xs opacity-60">F4</span>
             </button>
           </nav>
 
@@ -2747,7 +2837,7 @@ export default function PosClient({
                     onClick={() => setShowCustomerSection(true)}
                     className="text-sm font-medium text-blue-600 hover:underline disabled:opacity-50"
                   >
-                    + Adicionar cliente
+                    + Adicionar cliente (F5)
                   </button>
                 ) : (
                   <div className="space-y-2">
@@ -3314,7 +3404,7 @@ export default function PosClient({
                   }
                   className="w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  Ir para pagamento
+                  Ir para pagamento (F2)
                 </button>
               </div>
             </aside>
