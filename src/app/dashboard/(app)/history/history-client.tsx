@@ -670,6 +670,7 @@ export function HistoryClient({
                     onSort={toggleSort}
                   />
                 </TableHead>
+                <TableHead>Caixa</TableHead>
                 <TableHead>Aberto por</TableHead>
                 <TableHead>
                   <SortableHeader
@@ -698,6 +699,7 @@ export function HistoryClient({
                   <TableCell>
                     {new Date(register.openedAt).toLocaleString("pt-BR")}
                   </TableCell>
+                  <TableCell className="font-medium">{register.name}</TableCell>
                   <TableCell>{register.openedBy}</TableCell>
                   <TableCell>
                     {currency.format(register.openingAmount)}
@@ -901,6 +903,10 @@ export function HistoryClient({
             {cashRegisterDetailsQuery.data && (
               <div className="mt-4 space-y-6 text-sm">
                 <div className="grid gap-3 sm:grid-cols-2">
+                  <p>
+                    <strong>Caixa:</strong>{" "}
+                    {cashRegisterDetailsQuery.data.name}
+                  </p>
                   <p>
                     <strong>Status:</strong>{" "}
                     {cashRegisterDetailsQuery.data.status === "OPEN"

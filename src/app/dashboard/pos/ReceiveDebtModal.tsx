@@ -49,11 +49,13 @@ const currency = new Intl.NumberFormat("pt-BR", {
 });
 
 export default function ReceiveDebtModal({
+  cashRegisterId,
   customers,
   onClose,
   onSuccess,
   initialCustomerId,
 }: {
+  cashRegisterId: string;
   customers: Customer[];
   onClose: () => void;
   onSuccess: (result: DebtPaymentSuccess) => void;
@@ -284,6 +286,7 @@ export default function ReceiveDebtModal({
     startTransition(async () => {
       try {
         const result = await receiveCustomerDebtPayment(
+          cashRegisterId,
           selectedCustomerId,
           amountToApply.trim().replace(",", "."),
           normalizedPayments,

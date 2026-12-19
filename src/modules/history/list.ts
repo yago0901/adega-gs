@@ -79,6 +79,7 @@ export type HistoryCashRegisterItem = {
   difference: number | null;
   openedAt: string;
   closedAt: string | null;
+  name: string;
   openedBy: string;
   closedBy: string | null;
 };
@@ -463,6 +464,7 @@ export async function listHistoryCashRegisters(
   if (query.search) {
     where.OR = [
       { id: { contains: query.search, mode: "insensitive" } },
+      { name: { contains: query.search, mode: "insensitive" } },
       {
         openedBy: {
           name: { contains: query.search, mode: "insensitive" },
@@ -509,6 +511,7 @@ export async function listHistoryCashRegisters(
         register.difference !== null ? Number(register.difference) : null,
       openedAt: register.openedAt.toISOString(),
       closedAt: register.closedAt?.toISOString() ?? null,
+      name: register.name,
       openedBy: register.openedBy.name,
       closedBy: register.closedBy?.name ?? null,
     })),

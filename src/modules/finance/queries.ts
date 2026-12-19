@@ -42,7 +42,7 @@ export type FinanceCashMovementSummary = {
   source: "OPEN_REGISTER" | "DAY_TOTAL";
   supplyTotal: number;
   withdrawalTotal: number;
-  openRegisterId?: string;
+  openRegisterCount?: number;
 };
 
 export type FinancePaymentBreakdownRow = {
@@ -75,7 +75,7 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
     salesCount,
     fiadoAgg,
     fiadoCount,
-    openRegister,
+    openRegisters,
     salePaymentsToday,
     fiadoPaymentsToday,
     dayCashMovements,
@@ -113,7 +113,7 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
       },
     }),
 
-    prisma.cashRegister.findFirst({
+    prisma.cashRegister.findMany({
       where: { status: "OPEN" },
       select: { id: true },
     }),
@@ -152,16 +152,18 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
 
   let cashMovements: FinanceCashMovementSummary;
 
-  if (openRegister) {
+  if (openRegisters.length > 0) {
     const registerMovements = await prisma.cashMovement.groupBy({
       by: ["type"],
-      where: { cashRegisterId: openRegister.id },
+      where: {
+        cashRegisterId: { in: openRegisters.map((register) => register.id) },
+      },
       _sum: { amount: true },
     });
 
     cashMovements = {
       source: "OPEN_REGISTER",
-      openRegisterId: openRegister.id,
+      openRegisterCount: openRegisters.length,
       supplyTotal: sumCashMovementType(registerMovements, "SUPPLY"),
       withdrawalTotal: sumCashMovementType(registerMovements, "WITHDRAWAL"),
     };

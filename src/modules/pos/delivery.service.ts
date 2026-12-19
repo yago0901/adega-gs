@@ -140,6 +140,7 @@ export async function dispatchDeliveryRecord(
 
 export async function completeDeliveryRecord(
   userId: string,
+  cashRegisterId: string,
   deliveryId: string,
 ): Promise<CompleteDeliveryResult> {
   try {
@@ -210,7 +211,7 @@ export async function completeDeliveryRecord(
           );
         }
 
-        const cashRegister = await lockOpenCashRegister(tx);
+        const cashRegister = await lockOpenCashRegister(tx, cashRegisterId);
 
         const totalsByMethod = new Map<
           "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD",

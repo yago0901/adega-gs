@@ -32,23 +32,35 @@ export async function searchPosProductsAction(input: ListQueryInput = {}) {
   return searchPosProducts(input);
 }
 
-export async function openCashRegister(openingAmount: string) {
-    const session = await requireCashRegisterManagement();
-  const result = await openCashRegisterRecord(openingAmount, session.user.id);
+export async function openCashRegister(name: string, openingAmount: string) {
+  const session = await requireCashRegisterManagement();
+  const result = await openCashRegisterRecord(
+    name,
+    openingAmount,
+    session.user.id,
+  );
   if (result.success) {
     revalidatePath("/dashboard/pos");
+    revalidatePath("/dashboard");
   }
   return result;
 }
 
-export async function closeCashRegister(countedAmounts: {
-  cash: string;
-  pix: string;
-  creditCard: string;
-  debitCard: string;
-}) {
+export async function closeCashRegister(
+  cashRegisterId: string,
+  countedAmounts: {
+    cash: string;
+    pix: string;
+    creditCard: string;
+    debitCard: string;
+  },
+) {
   const session = await requireCashRegisterManagement();
-  const result = await closeCashRegisterRecord(countedAmounts, session.user.id);
+  const result = await closeCashRegisterRecord(
+    cashRegisterId,
+    countedAmounts,
+    session.user.id,
+  );
   if (result.success) {
     revalidatePath("/dashboard/pos");
     revalidatePath("/dashboard/history");
@@ -57,6 +69,7 @@ export async function closeCashRegister(countedAmounts: {
 }
 
 export async function finalizeSale(
+  cashRegisterId: string,
   items: SaleRequestItem[],
   payments: SalePaymentRequest[],
   confirmOpenings = false,
@@ -80,6 +93,7 @@ export async function finalizeSale(
     const session = await requireModuleAccess("POS");
   const result = await finalizeSaleRecord(
     session.user.id,
+    cashRegisterId,
     items,
     payments,
     confirmOpenings,
@@ -119,9 +133,18 @@ export async function cancelSale(saleId: string) {
   return result;
 }
 
-export async function registerCashSupply(amountInput: string, description?: string) {
-    const session = await requireCashRegisterManagement();
-  const result = await registerCashSupplyRecord(amountInput, session.user.id, description);
+export async function registerCashSupply(
+  cashRegisterId: string,
+  amountInput: string,
+  description?: string,
+) {
+  const session = await requireCashRegisterManagement();
+  const result = await registerCashSupplyRecord(
+    cashRegisterId,
+    amountInput,
+    session.user.id,
+    description,
+  );
   if (result.success) {
     revalidatePath("/dashboard/pos");
     revalidatePath("/dashboard/history");
@@ -129,9 +152,18 @@ export async function registerCashSupply(amountInput: string, description?: stri
   return result;
 }
 
-export async function registerCashWithdrawal(amountInput: string, description?: string) {
-    const session = await requireCashRegisterManagement();
-  const result = await registerCashWithdrawalRecord(amountInput, session.user.id, description);
+export async function registerCashWithdrawal(
+  cashRegisterId: string,
+  amountInput: string,
+  description?: string,
+) {
+  const session = await requireCashRegisterManagement();
+  const result = await registerCashWithdrawalRecord(
+    cashRegisterId,
+    amountInput,
+    session.user.id,
+    description,
+  );
   if (result.success) {
     revalidatePath("/dashboard/pos");
     revalidatePath("/dashboard/history");
@@ -156,9 +188,16 @@ export async function dispatchDelivery(
   return result;
 }
 
-export async function completeDelivery(deliveryId: string) {
+export async function completeDelivery(
+  cashRegisterId: string,
+  deliveryId: string,
+) {
   const session = await requireModuleAccess("POS");
-  const result = await completeDeliveryRecord(session.user.id, deliveryId);
+  const result = await completeDeliveryRecord(
+    session.user.id,
+    cashRegisterId,
+    deliveryId,
+  );
   if (result.success) {
     revalidatePath("/dashboard/pos");
     revalidatePath("/dashboard/history");

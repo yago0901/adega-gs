@@ -860,7 +860,11 @@ export function ProductTypeFields({
           ? Number(String(alternative.priceAdjustment).replace(",", ".")) || 0
           : 0,
       minSelections:
-        group.kind === "ADD_ON" && alternative.required ? 1 : 0,
+        group.kind === "PRICE_VARIANT"
+          ? Number(alternative.total)
+          : alternative.required
+            ? Number(alternative.total)
+            : 0,
       maxSelections: Number(alternative.total),
       position: alternativePosition,
       options: alternative.options.map((option, optionPosition) => ({

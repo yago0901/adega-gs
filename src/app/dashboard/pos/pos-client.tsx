@@ -1,6 +1,12 @@
 "use client";
 
-import { useMemo, useState, useTransition, type FormEvent } from "react";
+import {
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+  type FormEvent,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -16,6 +22,12 @@ import { printRegisteredSale } from "@/lib/print-sale";
 import { getSaleCode } from "@/lib/sale-code";
 import { fetchAddressByCep, formatCep } from "@/lib/via-cep";
 import { signOut } from "@/lib/auth-client";
+import {
+  getSelectedCashRegisterId,
+  getSelectedCashRegisterServerSnapshot,
+  setSelectedCashRegisterId,
+  subscribeSelectedCashRegister,
+} from "@/lib/cash-register-selection";
 import { pushPosToast } from "./pos-toast";
 import {
   finalizeSale,
@@ -467,9 +479,20 @@ type DeliveryPaymentRequest = {
 
 type CashRegister = {
   id: string;
+  name: string;
   openingAmount: string;
   openedAt: string;
+  openedByName: string;
 };
+
+const subscribeNoop = () => () => {};
+
+const cashRegisterOpenedAtFormatter = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+});
 
 const currency = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -545,7 +568,7 @@ export default function PosClient({
   productsMeta: initialProductsMeta,
   customers,
   motoboys,
-  cashRegister,
+  openCashRegisters,
   canManageCashRegister,
   showBackToDashboard,
   deliveries,
@@ -559,13 +582,30 @@ export default function PosClient({
   };
   customers: Customer[];
   motoboys: Motoboy[];
-  cashRegister: CashRegister | null;
+  openCashRegisters: CashRegister[];
   canManageCashRegister: boolean;
   showBackToDashboard: boolean;
   deliveries: DeliveryOrder[];
 }) {
 
   const router = useRouter();
+
+  // A escolha do caixa fica salva no navegador de cada PC.
+  const hydrated = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false,
+  );
+  const selectedCashRegisterId = useSyncExternalStore(
+    subscribeSelectedCashRegister,
+    getSelectedCashRegisterId,
+    getSelectedCashRegisterServerSnapshot,
+  );
+  const cashRegister =
+    openCashRegisters.find(
+      (register) => register.id === selectedCashRegisterId,
+    ) ?? null;
+  const cashRegisterId = cashRegister?.id ?? "";
 
   const [search, setSearch] = useState("");
   const [productsPage, setProductsPage] = useState(1);
@@ -603,6 +643,7 @@ export default function PosClient({
     useState<DeliveryAddress | null>(null);
 
 
+  const [openingName, setOpeningName] = useState("");
   const [openingAmount, setOpeningAmount] = useState("0.00");
   const [openingError, setOpeningError] = useState("");
   const [isOpeningPending, startOpeningTransition] = useTransition();
@@ -1120,6 +1161,7 @@ export default function PosClient({
     startTransition(async () => {
       try {
         const result = await finalizeSale(
+          cashRegisterId,
           saleItems,
           salePayments,
           confirmOpenings,
@@ -1144,6 +1186,11 @@ export default function PosClient({
           }
 
           showToast(result.error, "error");
+
+          if (result.error.includes("não está mais aberto")) {
+            setShowPaymentModal(false);
+            router.refresh();
+          }
           return;
         }
 
@@ -1386,7 +1433,7 @@ export default function PosClient({
     setClosingError("");
 
     startClosingTransition(async () => {
-      const result = await closeCashRegister(countedAmounts);
+      const result = await closeCashRegister(cashRegisterId, countedAmounts);
 
       if (!result.success) {
         setClosingError(result.error);
@@ -1495,10 +1542,12 @@ export default function PosClient({
         const result =
           cashMovementType === "SUPPLY"
             ? await registerCashSupply(
+              cashRegisterId,
               cashMovementAmount,
               cashMovementDescription,
             )
             : await registerCashWithdrawal(
+              cashRegisterId,
               cashMovementAmount,
               cashMovementDescription,
             );
@@ -1549,78 +1598,148 @@ export default function PosClient({
 
   return (
     <main className="min-h-screen bg-slate-100">
-      {!cashRegister && canManageCashRegister && (
+      {hydrated && !cashRegister && !closeSummary && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="cash-register-title"
-            className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl"
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
           >
             <h2
               id="cash-register-title"
               className="text-xl font-bold text-gray-900"
             >
-              Abrir caixa
+              Escolha o caixa
             </h2>
 
             <p className="mt-2 text-sm text-gray-600">
-              Informe o valor inicial disponível na gaveta para troco.
-              Você precisa abrir o caixa antes de iniciar as vendas.
+              {openCashRegisters.length > 0
+                ? "Selecione o caixa em que você vai trabalhar neste computador."
+                : canManageCashRegister
+                  ? "Nenhum caixa aberto. Abra um caixa para iniciar as vendas."
+                  : "Nenhum caixa aberto. Peça para um funcionário autorizado abrir um caixa."}
             </p>
 
-            <form
-              className="mt-6 space-y-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                setOpeningError("");
+            {openCashRegisters.length > 0 ? (
+              <ul className="mt-4 space-y-2">
+                {openCashRegisters.map((register) => (
+                  <li key={register.id}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCashRegisterId(register.id)}
+                      className="flex w-full items-center justify-between gap-3 rounded-lg border border-slate-200 px-4 py-3 text-left transition hover:border-blue-400 hover:bg-blue-50"
+                    >
+                      <span className="min-w-0">
+                        <span className="block font-semibold text-slate-900">
+                          {register.name}
+                        </span>
+                        <span className="block text-xs text-slate-500">
+                          Aberto por {register.openedByName} em{" "}
+                          {cashRegisterOpenedAtFormatter.format(
+                            new Date(register.openedAt),
+                          )}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-sm font-semibold text-blue-600">
+                        Trabalhar neste
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
 
-                startOpeningTransition(async () => {
-                  const result = await openCashRegister(openingAmount);
+            {canManageCashRegister ? (
+              <form
+                className="mt-6 space-y-4 border-t border-slate-100 pt-5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setOpeningError("");
 
-                  if (!result.success) {
-                    setOpeningError(result.error);
-                    return;
-                  }
+                  startOpeningTransition(async () => {
+                    const result = await openCashRegister(
+                      openingName,
+                      openingAmount,
+                    );
 
-                  router.refresh();
-                });
-              }}
-            >
-              <div>
-                <label
-                  htmlFor="openingAmount"
-                  className="mb-2 block text-sm font-medium text-gray-700"
-                >
-                  Dinheiro inicial (R$)
-                </label>
+                    if (!result.success) {
+                      setOpeningError(result.error);
+                      return;
+                    }
 
-                <CurrencyInput
-                  id="openingAmount"
-                  value={decimalStringToCents(openingAmount)}
-                  onValueChange={(cents) =>
-                    setOpeningAmount(centsToDecimalString(cents) || "0.00")
-                  }
-                  allowZero
-                  disabled={isOpeningPending}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-3 text-lg outline-none focus:border-blue-500"
-                />
-              </div>
-
-              {openingError && (
-                <p role="alert" className="text-sm text-red-600">
-                  {openingError}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                disabled={isOpeningPending}
-                className="w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    setOpeningName("");
+                    setOpeningAmount("0.00");
+                    setSelectedCashRegisterId(result.cashRegisterId);
+                    router.refresh();
+                  });
+                }}
               >
-                {isOpeningPending ? "Abrindo caixa..." : "Abrir caixa"}
+                <h3 className="font-semibold text-slate-900">
+                  Abrir novo caixa
+                </h3>
+
+                <div>
+                  <label
+                    htmlFor="openingName"
+                    className="mb-2 block text-sm font-medium text-gray-700"
+                  >
+                    Nome do caixa
+                  </label>
+                  <Input
+                    id="openingName"
+                    value={openingName}
+                    onChange={(event) => setOpeningName(event.target.value)}
+                    placeholder="Ex.: Caixa 1, Balcão"
+                    maxLength={40}
+                    disabled={isOpeningPending}
+                    className="h-12"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="openingAmount"
+                    className="mb-2 block text-sm font-medium text-gray-700"
+                  >
+                    Dinheiro inicial na gaveta (R$)
+                  </label>
+
+                  <CurrencyInput
+                    id="openingAmount"
+                    value={decimalStringToCents(openingAmount)}
+                    onValueChange={(cents) =>
+                      setOpeningAmount(centsToDecimalString(cents) || "0.00")
+                    }
+                    allowZero
+                    disabled={isOpeningPending}
+                    className="w-full rounded-lg border border-gray-300 px-4 py-3 text-lg outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                {openingError && (
+                  <p role="alert" className="text-sm text-red-600">
+                    {openingError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isOpeningPending || !openingName.trim()}
+                  className="w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isOpeningPending ? "Abrindo caixa..." : "Abrir caixa"}
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={() => router.refresh()}
+                className="mt-6 w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700"
+              >
+                Atualizar lista de caixas
               </button>
-            </form>
+            )}
 
             {showBackToDashboard ? (
               <Link
@@ -1642,51 +1761,6 @@ export default function PosClient({
                 Sair
               </button>
             )}
-          </div>
-        </div>
-      )}
-      {!cashRegister && !canManageCashRegister && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="cash-register-closed-title"
-            className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl"
-          >
-            <h2
-              id="cash-register-closed-title"
-              className="text-xl font-bold text-gray-900"
-            >
-              Caixa fechado
-            </h2>
-
-            <p className="mt-2 text-sm text-gray-600">
-              Aguardando a abertura do caixa por um funcionário autorizado.
-              Você poderá registrar vendas assim que o caixa estiver aberto.
-            </p>
-
-            <div className="mt-6">
-              {showBackToDashboard ? (
-                <Link
-                  href="/dashboard"
-                  className="flex w-full items-center justify-center rounded-lg border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-                >
-                  ← Voltar ao painel
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await signOut();
-                    router.replace("/");
-                    router.refresh();
-                  }}
-                  className="w-full rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-800"
-                >
-                  Sair
-                </button>
-              )}
-            </div>
           </div>
         </div>
       )}
@@ -2134,7 +2208,16 @@ export default function PosClient({
                   }`}
                   aria-hidden
                 />
-                {cashRegister ? "Caixa aberto" : "Caixa fechado"}
+                {cashRegister ? cashRegister.name : "Nenhum caixa selecionado"}
+                {cashRegister ? (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCashRegisterId(null)}
+                    className="ml-1 rounded px-1 text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline"
+                  >
+                    Trocar caixa
+                  </button>
+                ) : null}
               </p>
             </div>
           </div>
@@ -2528,6 +2611,7 @@ export default function PosClient({
 
       {showReceiveDebtModal && cashRegister && activeView === "SALES" && (
         <ReceiveDebtModal
+          cashRegisterId={cashRegisterId}
           customers={customers}
           onClose={() => setShowReceiveDebtModal(false)}
           onSuccess={(result) => {
@@ -3237,7 +3321,11 @@ export default function PosClient({
           </div>
         ) : null
       ) : (
-        <DeliveriesTab deliveries={deliveries} motoboys={motoboys} />
+        <DeliveriesTab
+          deliveries={deliveries}
+          motoboys={motoboys}
+          cashRegisterId={cashRegisterId}
+        />
       )}
       </div>
     </main>

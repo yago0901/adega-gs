@@ -1,9 +1,14 @@
 
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
+import {
+  getSelectedCashRegisterId,
+  getSelectedCashRegisterServerSnapshot,
+  subscribeSelectedCashRegister,
+} from "@/lib/cash-register-selection";
 import ReceiveDebtModal from "../../pos/ReceiveDebtModal";
 
 type Customer = {
@@ -23,6 +28,12 @@ export function FiadoActions({
   const queryClient = useQueryClient();
   const [showModal, setShowModal] = useState(false);
   const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const cashRegisterId = useSyncExternalStore(
+    subscribeSelectedCashRegister,
+    getSelectedCashRegisterId,
+    getSelectedCashRegisterServerSnapshot,
+  );
 
   const currency = new Intl.NumberFormat("pt-BR", {
     style: "currency",
@@ -44,6 +55,15 @@ export function FiadoActions({
         type="button"
         onClick={() => {
           setMessage("");
+
+          if (!cashRegisterId) {
+            setError(
+              "Escolha um caixa no PDV deste computador antes de receber.",
+            );
+            return;
+          }
+
+          setError("");
           setShowModal(true);
         }}
         className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"
@@ -57,8 +77,15 @@ export function FiadoActions({
         </p>
       )}
 
-      {showModal && (
+      {error && (
+        <p role="alert" className="w-full text-xs text-red-600">
+          {error}
+        </p>
+      )}
+
+      {showModal && cashRegisterId && (
         <ReceiveDebtModal
+          cashRegisterId={cashRegisterId}
           customers={[customer]}
           initialCustomerId={customer.id}
           onClose={() => setShowModal(false)}

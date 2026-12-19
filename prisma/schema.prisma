@@ -621,6 +621,7 @@ model SaleItemCompositionSelection {
 
 model CashRegister {
   id     String             @id @default(cuid())
+  name   String             @default("Caixa")
   status CashRegisterStatus @default(OPEN)
 
   // Valores do caixa (dinheiro físico na gaveta)

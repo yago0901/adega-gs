@@ -14,6 +14,7 @@ export async function getCustomerOpenDebts(customerId: string) {
 }
 
 export async function receiveCustomerDebtPayment(
+  cashRegisterId: string,
   customerId: string,
   amountToApplyInput: string,
   payments: SalePaymentRequest[],
@@ -21,6 +22,7 @@ export async function receiveCustomerDebtPayment(
   const session = await requireModuleAccess("POS");
   const result = await receiveCustomerDebtPaymentRecord(
     session.user.id,
+    cashRegisterId,
     customerId,
     amountToApplyInput,
     payments,

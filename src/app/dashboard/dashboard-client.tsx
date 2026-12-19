@@ -519,7 +519,11 @@ export function DashboardClient({
             <span className="font-medium text-slate-800">{userName}</span>
           </p>
           <p className="mt-1 text-xs text-slate-400">
-            Caixa {summary.openCashRegister ? "aberto" : "fechado"}
+            {summary.openCashRegisterCount === 0
+              ? "Nenhum caixa aberto"
+              : summary.openCashRegisterCount === 1
+                ? "1 caixa aberto"
+                : `${summary.openCashRegisterCount} caixas abertos`}
           </p>
         </div>
 

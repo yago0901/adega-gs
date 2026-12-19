@@ -510,7 +510,8 @@ function parseComboChoiceGroups(
         }
 
         if (
-          ![0, 1].includes(minSelections) ||
+          !Number.isSafeInteger(minSelections) ||
+          minSelections < 0 ||
           !Number.isSafeInteger(maxSelections) ||
           maxSelections <= 0 ||
           minSelections > maxSelections

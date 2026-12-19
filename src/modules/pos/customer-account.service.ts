@@ -170,7 +170,8 @@ export async function getCustomerOpenDebtsRecord(
     }
 }
 
-export async function receiveCustomerDebtPaymentRecord(userId: string, 
+export async function receiveCustomerDebtPaymentRecord(userId: string,
+    cashRegisterId: string,
     customerId: string,
     amountToApplyInput: string,
     payments: SalePaymentRequest[],
@@ -271,7 +272,7 @@ export async function receiveCustomerDebtPaymentRecord(userId: string,
             async (tx) => {
                 // Primeiro bloqueia o caixa para impedir fechamento
                 // ou outra movimentação simultânea.
-                const cashRegister = await lockOpenCashRegister(tx);
+                const cashRegister = await lockOpenCashRegister(tx, cashRegisterId);
 
                 const customer = await tx.customer.findFirst({
                     where: {

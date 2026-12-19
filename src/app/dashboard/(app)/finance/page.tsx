@@ -57,7 +57,9 @@ async function FinanceContent() {
 
   const cashMovementHint =
     data.cashMovements.source === "OPEN_REGISTER"
-      ? "Caixa aberto (sessão atual)"
+      ? (data.cashMovements.openRegisterCount ?? 1) > 1
+        ? `${data.cashMovements.openRegisterCount} caixas abertos (sessões atuais)`
+        : "Caixa aberto (sessão atual)"
       : "Totais do dia";
 
   return (

@@ -29,17 +29,24 @@ export async function loadPosPageData(userId: string) {
   const showBackToDashboard =
     user?.role === "ADMIN" || (user?.accesses.length ?? 0) > 1;
 
-  const [cashRegister, productsPage, customers, deliveries, motoboys] =
+  const [openCashRegisters, productsPage, customers, deliveries, motoboys] =
     await Promise.all([
-      prisma.cashRegister.findFirst({
+      prisma.cashRegister.findMany({
         where: {
           status: "OPEN",
         },
         select: {
           id: true,
+          name: true,
           openingAmount: true,
           openedAt: true,
+          openedBy: {
+            select: {
+              name: true,
+            },
+          },
         },
+        orderBy: [{ name: "asc" }, { openedAt: "asc" }],
       }),
 
       searchPosProducts({
@@ -233,12 +240,12 @@ export async function loadPosPageData(userId: string) {
     customers: formattedCustomers,
     deliveries: formattedDeliveries,
     motoboys,
-    cashRegister: cashRegister
-      ? {
-          id: cashRegister.id,
-          openingAmount: cashRegister.openingAmount.toString(),
-          openedAt: cashRegister.openedAt.toISOString(),
-        }
-      : null,
+    openCashRegisters: openCashRegisters.map((cashRegister) => ({
+      id: cashRegister.id,
+      name: cashRegister.name,
+      openingAmount: cashRegister.openingAmount.toString(),
+      openedAt: cashRegister.openedAt.toISOString(),
+      openedByName: cashRegister.openedBy.name,
+    })),
   };
 }

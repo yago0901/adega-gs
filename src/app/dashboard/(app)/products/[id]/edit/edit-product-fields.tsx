@@ -478,7 +478,11 @@ export function EditProductFields({
                   name: alternative.name,
                   surchargeGroupId: alternative.surchargeGroupId,
                   priceAdjustment: Number(alternative.priceAdjustment ?? 0),
-                  minSelections: alternative.required ? 1 : 0,
+                  minSelections:
+                    group.kind === "PRICE_VARIANT" ||
+                    alternative.required
+                      ? alternative.total
+                      : 0,
                   maxSelections: alternative.total,
                   position: alternativeIndex,
                   options: alternative.options,

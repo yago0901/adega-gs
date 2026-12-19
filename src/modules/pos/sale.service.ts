@@ -4,6 +4,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { openCommercialPackagingInTransaction } from "@/modules/stock/open-commercial-packaging";
 import { openStockBottleInTransaction } from "@/modules/stock/open-stock-bottle";
+import { lockOpenCashRegister } from "./cash-register.service";
 import type {
   Consumption,
   DeliveryPaymentRequest,
@@ -30,6 +31,7 @@ const componentProductInclude = {
 
 export async function finalizeSaleRecord(
   userId: string,
+  cashRegisterId: string,
   items: SaleRequestItem[],
   payments: SalePaymentRequest[],
   confirmOpenings = false,
@@ -272,21 +274,7 @@ export async function finalizeSaleRecord(
     }
 
     const sale = await prisma.$transaction(async (tx) => {
-      const [lockedCashRegister] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT "id"
-        FROM "CashRegister"
-        WHERE "status" = 'OPEN'
-        LIMIT 1
-        FOR UPDATE
-      `;
-
-      if (!lockedCashRegister) {
-        throw new Error(
-          "É necessário que o caixa da adega esteja aberto para registrar uma venda.",
-        );
-      }
-
-      const cashRegister = lockedCashRegister;
+      const cashRegister = await lockOpenCashRegister(tx, cashRegisterId);
 
       if (customerId !== null) {
         if (typeof customerId !== "string" || !customerId.trim()) {

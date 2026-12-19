@@ -362,6 +362,7 @@ export async function loadCashRegisterDetails(cashRegisterId: string) {
       register.difference !== null ? Number(register.difference) : null,
     openedAt: register.openedAt.toISOString(),
     closedAt: register.closedAt?.toISOString() ?? null,
+    name: register.name,
     openedBy: register.openedBy.name,
     closedBy: register.closedBy?.name ?? null,
     salesCount: sales.length,

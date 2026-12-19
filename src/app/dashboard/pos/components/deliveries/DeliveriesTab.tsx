@@ -73,6 +73,7 @@ type Motoboy = {
 type DeliveriesTabProps = {
   deliveries: DeliveryOrder[];
   motoboys: Motoboy[];
+  cashRegisterId: string;
 };
 
 const currency = new Intl.NumberFormat("pt-BR", {
@@ -83,6 +84,7 @@ const currency = new Intl.NumberFormat("pt-BR", {
 export function DeliveriesTab({
   deliveries,
   motoboys,
+  cashRegisterId,
 }: DeliveriesTabProps) {
   const [selectedDelivery, setSelectedDelivery] =
     useState<DeliveryOrder | null>(null);
@@ -147,7 +149,7 @@ export function DeliveriesTab({
     setErrors((prev) => ({ ...prev, [delivery.id]: "" }));
 
     try {
-      const result = await completeDelivery(delivery.id);
+      const result = await completeDelivery(cashRegisterId, delivery.id);
 
       if (!result.success) {
         setErrors((prev) => ({

@@ -106,7 +106,7 @@ export type DashboardSummary = {
   salesTodayCount: number;
   salesTodayRevenue: number;
   pendingDeliveries: number;
-  openCashRegister: boolean;
+  openCashRegisterCount: number;
   customersWithDebt: number;
   openDebtTotal: number;
   lowStockCount: number;
@@ -140,9 +140,8 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
         status: { in: ["PENDING", "OUT_FOR_DELIVERY"] },
       },
     }),
-    prisma.cashRegister.findFirst({
+    prisma.cashRegister.count({
       where: { status: "OPEN" },
-      select: { id: true },
     }),
     prisma.product.count({
       where: { active: true, isDraft: true },
@@ -204,7 +203,7 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
     salesTodayCount: salesAgg._count._all,
     salesTodayRevenue: Number(salesAgg._sum.total ?? 0),
     pendingDeliveries,
-    openCashRegister: Boolean(openCash),
+    openCashRegisterCount: openCash,
     customersWithDebt: customersWithDebt.length,
     openDebtTotal: customersWithDebt.reduce((sum, debt) => sum + debt, 0),
     lowStockCount: lowStock.length,

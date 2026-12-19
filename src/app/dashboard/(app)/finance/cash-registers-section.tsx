@@ -81,6 +81,7 @@ export function CashRegistersSection({
             {registers.map((register) => (
               <TableRow key={register.id}>
                 <TableCell className="text-sm">
+                  <p className="font-medium text-slate-900">{register.name}</p>
                   {formatDateTime(register.openedAt)}
                   {register.closedAt ? (
                     <p className="mt-0.5 text-xs text-slate-500">

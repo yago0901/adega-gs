@@ -38,19 +38,27 @@ function parseCountedAmount(
   return { ok: true, amount };
 }
 
+export const CASH_REGISTER_NOT_OPEN_ERROR =
+  "O caixa selecionado não está mais aberto. Escolha outro caixa para continuar.";
+
 export async function lockOpenCashRegister(
   tx: Prisma.TransactionClient,
+  cashRegisterId: string,
 ) {
+  if (typeof cashRegisterId !== "string" || !cashRegisterId.trim()) {
+    throw new Error("Selecione um caixa para continuar.");
+  }
+
   const [lockedCashRegister] = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id"
     FROM "CashRegister"
-    WHERE "status" = 'OPEN'
-    LIMIT 1
+    WHERE "id" = ${cashRegisterId}
+      AND "status" = 'OPEN'
     FOR UPDATE
   `;
 
   if (!lockedCashRegister) {
-    throw new Error("Nenhum caixa aberto foi encontrado.");
+    throw new Error(CASH_REGISTER_NOT_OPEN_ERROR);
   }
 
   const cashRegister = await tx.cashRegister.findUnique({
@@ -60,7 +68,7 @@ export async function lockOpenCashRegister(
   });
 
   if (!cashRegister || cashRegister.status !== "OPEN") {
-    throw new Error("Nenhum caixa aberto foi encontrado.");
+    throw new Error(CASH_REGISTER_NOT_OPEN_ERROR);
   }
 
   return cashRegister;
@@ -126,10 +134,27 @@ async function getPhysicalCashBalance(
 
 
 export async function openCashRegisterRecord(
+  nameInput: string,
   openingAmount: string,
   userId: string,
 ): Promise<OpenCashRegisterResult> {
   try {
+    const name = typeof nameInput === "string" ? nameInput.trim() : "";
+
+    if (!name) {
+      return {
+        success: false,
+        error: "Informe o nome do caixa (ex.: Caixa 1).",
+      };
+    }
+
+    if (name.length > 40) {
+      return {
+        success: false,
+        error: "O nome do caixa deve ter no máximo 40 caracteres.",
+      };
+    }
+
     const normalizedAmount = openingAmount.trim().replace(",", ".");
 
     if (!/^\d+(\.\d{1,2})?$/.test(normalizedAmount)) {
@@ -153,15 +178,22 @@ export async function openCashRegisterRecord(
         const existingCashRegister = await tx.cashRegister.findFirst({
           where: {
             status: "OPEN",
+            name: {
+              equals: name,
+              mode: "insensitive",
+            },
           },
         });
 
         if (existingCashRegister) {
-          throw new Error("Já existe um caixa aberto.");
+          throw new Error(
+            `Já existe um caixa aberto com o nome "${existingCashRegister.name}". Escolha esse caixa ou use outro nome.`,
+          );
         }
 
         return tx.cashRegister.create({
           data: {
+            name,
             openingAmount: amount,
             openedById: userId,
           },
@@ -176,15 +208,6 @@ export async function openCashRegisterRecord(
       cashRegisterId: cashRegister.id,
     };
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      return {
-        success: false,
-        error: "Já existe um caixa aberto.",
-      };
-    }
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2034"
@@ -206,6 +229,7 @@ export async function openCashRegisterRecord(
 }
 
 export async function closeCashRegisterRecord(
+  cashRegisterId: string,
   countedAmounts: CashCloseCountedAmounts,
   userId: string,
 ): Promise<CloseCashRegisterResult> {
@@ -232,27 +256,7 @@ export async function closeCashRegisterRecord(
 
     const result = await prisma.$transaction(
       async (tx) => {
-        const [lockedCashRegister] = await tx.$queryRaw<{ id: string }[]>`
-          SELECT "id"
-          FROM "CashRegister"
-          WHERE "status" = 'OPEN'
-          LIMIT 1
-          FOR UPDATE
-        `;
-
-        if (!lockedCashRegister) {
-          throw new Error("Nenhum caixa aberto foi encontrado.");
-        }
-
-        const cashRegister = await tx.cashRegister.findUnique({
-          where: {
-            id: lockedCashRegister.id,
-          },
-        });
-
-        if (!cashRegister || cashRegister.status !== "OPEN") {
-          throw new Error("Nenhum caixa aberto foi encontrado.");
-        }
+        const cashRegister = await lockOpenCashRegister(tx, cashRegisterId);
 
         const paymentTotals = await tx.salePayment.groupBy({
           by: ["paymentMethod"],
@@ -454,6 +458,7 @@ export async function closeCashRegisterRecord(
 }
 
 export async function registerCashSupplyRecord(
+  cashRegisterId: string,
   amountInput: string,
   userId: string,
   description?: string,
@@ -496,7 +501,7 @@ export async function registerCashSupplyRecord(
 
     const result = await prisma.$transaction(
       async (tx) => {
-        const cashRegister = await lockOpenCashRegister(tx);
+        const cashRegister = await lockOpenCashRegister(tx, cashRegisterId);
 
         const movement = await tx.cashMovement.create({
           data: {
@@ -551,6 +556,7 @@ export async function registerCashSupplyRecord(
 
 
 export async function registerCashWithdrawalRecord(
+  cashRegisterId: string,
   amountInput: string,
   userId: string,
   description?: string,
@@ -593,7 +599,7 @@ export async function registerCashWithdrawalRecord(
 
     const result = await prisma.$transaction(
       async (tx) => {
-        const cashRegister = await lockOpenCashRegister(tx);
+        const cashRegister = await lockOpenCashRegister(tx, cashRegisterId);
 
         const currentBalance = await getPhysicalCashBalance(
           tx,
