@@ -255,6 +255,20 @@ export async function loadCashRegisterDetails(cashRegisterId: string) {
         },
         orderBy: { createdAt: "desc" },
       },
+      customerAccountMovements: {
+        where: {
+          type: "CREDIT",
+          deliveryCreditForId: null,
+        },
+        include: {
+          payments: {
+            select: {
+              method: true,
+              amount: true,
+            },
+          },
+        },
+      },
       sales: {
         include: {
           user: { select: { name: true } },
@@ -333,6 +347,45 @@ export async function loadCashRegisterDetails(cashRegisterId: string) {
   const completedSales = sales.filter((sale) => sale.status !== "CANCELLED");
   const salesTotal = completedSales.reduce((sum, sale) => sum + sale.total, 0);
 
+  const suppliesTotal = register.movements
+    .filter((m) => m.type === "SUPPLY")
+    .reduce((sum, m) => sum + Number(m.amount), 0);
+  const withdrawalsTotal = register.movements
+    .filter((m) => m.type === "WITHDRAWAL")
+    .reduce((sum, m) => sum + Number(m.amount), 0);
+
+  const expectedByMethod = {
+    cash: Number(register.openingAmount) + suppliesTotal - withdrawalsTotal,
+    pix: 0,
+    creditCard: 0,
+    debitCard: 0,
+  };
+
+  for (const sale of register.sales) {
+    if (sale.status !== "COMPLETED") continue;
+    for (const payment of sale.payments) {
+      const amount = Number(payment.amount);
+      if (payment.paymentMethod === "CASH") expectedByMethod.cash += amount;
+      else if (payment.paymentMethod === "PIX") expectedByMethod.pix += amount;
+      else if (payment.paymentMethod === "CREDIT_CARD")
+        expectedByMethod.creditCard += amount;
+      else if (payment.paymentMethod === "DEBIT_CARD")
+        expectedByMethod.debitCard += amount;
+    }
+  }
+
+  for (const movement of register.customerAccountMovements) {
+    for (const payment of movement.payments) {
+      const amount = Number(payment.amount);
+      if (payment.method === "CASH") expectedByMethod.cash += amount;
+      else if (payment.method === "PIX") expectedByMethod.pix += amount;
+      else if (payment.method === "CREDIT_CARD")
+        expectedByMethod.creditCard += amount;
+      else if (payment.method === "DEBIT_CARD")
+        expectedByMethod.debitCard += amount;
+    }
+  }
+
   return {
     id: register.id,
     status: register.status,
@@ -345,6 +398,7 @@ export async function loadCashRegisterDetails(cashRegisterId: string) {
       register.countedAmount !== null
         ? Number(register.countedAmount)
         : null,
+    expectedByMethod,
     countedByMethod: {
       cash:
         register.countedCash !== null ? Number(register.countedCash) : null,

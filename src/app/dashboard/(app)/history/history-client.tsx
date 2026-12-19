@@ -979,15 +979,104 @@ export function HistoryClient({
             className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-background p-6"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="flex items-start justify-between">
+            <div className="flex items-start justify-between gap-2">
               <h2 className="text-xl font-bold">Detalhes do caixa</h2>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setSelectedCashRegisterId(null)}
-              >
-                ×
-              </Button>
+              <div className="flex items-center gap-2">
+                {cashRegisterDetailsQuery.data && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      const data = cashRegisterDetailsQuery.data;
+                      if (!data) return;
+                      const methods = [
+                        {
+                          label: "Dinheiro",
+                          expected: data.expectedByMethod.cash,
+                          counted: data.countedByMethod.cash,
+                        },
+                        {
+                          label: "PIX",
+                          expected: data.expectedByMethod.pix,
+                          counted: data.countedByMethod.pix,
+                        },
+                        {
+                          label: "Cartão de Crédito",
+                          expected: data.expectedByMethod.creditCard,
+                          counted: data.countedByMethod.creditCard,
+                        },
+                        {
+                          label: "Cartão de Débito",
+                          expected: data.expectedByMethod.debitCard,
+                          counted: data.countedByMethod.debitCard,
+                        },
+                      ];
+
+                      const rowsHtml = methods
+                        .map((m) => {
+                          const diff =
+                            m.counted !== null ? m.counted - m.expected : null;
+                          return `
+                            <div class="row-box">
+                              <div class="method-title">${m.label}</div>
+                              <div class="line"><span>Esperado:</span><strong>${currency.format(m.expected)}</strong></div>
+                              <div class="line"><span>Fechamento:</span><strong>${m.counted !== null ? currency.format(m.counted) : "—"}</strong></div>
+                              ${diff !== null ? `<div class="line"><span>Diferença:</span><strong>${diff > 0 ? "+" : ""}${currency.format(diff)}</strong></div>` : ""}
+                            </div>
+                          `;
+                        })
+                        .join("");
+
+                      const win = window.open("", "_blank", "width=420,height=700");
+                      if (!win) return;
+                      win.document.write(`<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>Fechamento - ${data.name}</title>
+  <style>
+    body { font-family: monospace; width: 76mm; margin: 0 auto; padding: 8px; color: #000; font-size: 13px; font-weight: 700; }
+    h1 { font-size: 18px; text-align: center; margin: 0 0 4px; }
+    h2 { font-size: 14px; text-align: center; margin: 0 0 10px; }
+    hr { border: none; border-top: 1px dashed #000; margin: 10px 0; }
+    .line { display: flex; justify-content: space-between; margin: 3px 0; }
+    .row-box { border: 1px solid #000; padding: 6px; margin: 6px 0; }
+    .method-title { font-size: 14px; margin-bottom: 4px; border-bottom: 1px dashed #000; padding-bottom: 2px; }
+  </style>
+</head>
+<body>
+  <h1>ADEGA GS</h1>
+  <h2>FECHAMENTO DE CAIXA</h2>
+  <hr />
+  <div class="line"><span>Caixa:</span><span>${data.name}</span></div>
+  <div class="line"><span>Status:</span><span>${data.status === "OPEN" ? "Aberto" : "Fechado"}</span></div>
+  <div class="line"><span>Aberto por:</span><span>${data.openedBy}</span></div>
+  <div class="line"><span>Abertura:</span><span>${new Date(data.openedAt).toLocaleString("pt-BR")}</span></div>
+  ${data.closedBy ? `<div class="line"><span>Fechado por:</span><span>${data.closedBy}</span></div>` : ""}
+  ${data.closedAt ? `<div class="line"><span>Fechamento:</span><span>${new Date(data.closedAt).toLocaleString("pt-BR")}</span></div>` : ""}
+  <div class="line"><span>Valor inicial:</span><span>${currency.format(data.openingAmount)}</span></div>
+  <div class="line"><span>Vendas concluídas:</span><span>${data.completedSalesCount}</span></div>
+  <div class="line"><span>Total vendido:</span><span>${currency.format(data.salesTotal)}</span></div>
+  <hr />
+  ${rowsHtml}
+  <script>window.onload = function() { window.print(); };</script>
+</body>
+</html>`);
+                      win.document.close();
+                    }}
+                  >
+                    Imprimir
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setSelectedCashRegisterId(null)}
+                >
+                  ×
+                </Button>
+              </div>
             </div>
             {cashRegisterDetailsQuery.isLoading && (
               <p className="mt-4 text-sm text-muted-foreground">Carregando...</p>
@@ -1059,52 +1148,6 @@ export function HistoryClient({
                       )}
                     </p>
                   )}
-                  {(cashRegisterDetailsQuery.data.countedByMethod.cash !==
-                    null ||
-                    cashRegisterDetailsQuery.data.countedByMethod.pix !==
-                      null ||
-                    cashRegisterDetailsQuery.data.countedByMethod.creditCard !==
-                      null ||
-                    cashRegisterDetailsQuery.data.countedByMethod.debitCard !==
-                      null) && (
-                    <div className="sm:col-span-2">
-                      <p className="font-semibold">Contagem por método</p>
-                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                        {[
-                          {
-                            label: "Dinheiro",
-                            value:
-                              cashRegisterDetailsQuery.data.countedByMethod
-                                .cash,
-                          },
-                          {
-                            label: "PIX",
-                            value:
-                              cashRegisterDetailsQuery.data.countedByMethod.pix,
-                          },
-                          {
-                            label: "Crédito",
-                            value:
-                              cashRegisterDetailsQuery.data.countedByMethod
-                                .creditCard,
-                          },
-                          {
-                            label: "Débito",
-                            value:
-                              cashRegisterDetailsQuery.data.countedByMethod
-                                .debitCard,
-                          },
-                        ].map((method) =>
-                          method.value !== null ? (
-                            <p key={method.label}>
-                              <strong>{method.label}:</strong>{" "}
-                              {currency.format(method.value)}
-                            </p>
-                          ) : null,
-                        )}
-                      </div>
-                    </div>
-                  )}
                   <p>
                     <strong>Vendas:</strong>{" "}
                     {cashRegisterDetailsQuery.data.completedSalesCount}
@@ -1121,6 +1164,103 @@ export function HistoryClient({
 
                 <section>
                   <h3 className="mb-3 text-base font-bold">
+                    Conferência por forma de pagamento
+                  </h3>
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {[
+                      {
+                        label: "Dinheiro",
+                        expected:
+                          cashRegisterDetailsQuery.data.expectedByMethod.cash,
+                        counted:
+                          cashRegisterDetailsQuery.data.countedByMethod.cash,
+                      },
+                      {
+                        label: "PIX",
+                        expected:
+                          cashRegisterDetailsQuery.data.expectedByMethod.pix,
+                        counted:
+                          cashRegisterDetailsQuery.data.countedByMethod.pix,
+                      },
+                      {
+                        label: "Cartão de Crédito",
+                        expected:
+                          cashRegisterDetailsQuery.data.expectedByMethod
+                            .creditCard,
+                        counted:
+                          cashRegisterDetailsQuery.data.countedByMethod
+                            .creditCard,
+                      },
+                      {
+                        label: "Cartão de Débito",
+                        expected:
+                          cashRegisterDetailsQuery.data.expectedByMethod
+                            .debitCard,
+                        counted:
+                          cashRegisterDetailsQuery.data.countedByMethod
+                            .debitCard,
+                      },
+                    ].map((method) => {
+                      const diff =
+                        method.counted !== null
+                          ? method.counted - method.expected
+                          : null;
+
+                      return (
+                        <div
+                          key={method.label}
+                          className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs"
+                        >
+                          <p className="font-semibold text-slate-900">
+                            {method.label}
+                          </p>
+                          <div className="mt-2 space-y-1">
+                            <div className="flex justify-between">
+                              <span className="text-slate-600">
+                                Era para ter:
+                              </span>
+                              <span className="font-medium text-slate-900">
+                                {currency.format(method.expected)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-slate-600">
+                                No fechamento:
+                              </span>
+                              <span className="font-medium text-slate-900">
+                                {method.counted !== null
+                                  ? currency.format(method.counted)
+                                  : "Caixa aberto"}
+                              </span>
+                            </div>
+                            {diff !== null && (
+                              <div className="flex justify-between border-t border-slate-200 pt-1">
+                                <span className="text-slate-600">
+                                  Diferença:
+                                </span>
+                                <span
+                                  className={`font-semibold ${
+                                    Math.abs(diff) < 0.005
+                                      ? "text-emerald-700"
+                                      : diff > 0
+                                        ? "text-blue-700"
+                                        : "text-red-600"
+                                  }`}
+                                >
+                                  {diff > 0 ? "+" : ""}
+                                  {currency.format(diff)}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section>
+                  <h3 className="mb-3 text-base font-bold">
                     Vendas do caixa
                   </h3>
                   {cashRegisterDetailsQuery.data.sales.length === 0 ? (
@@ -1128,7 +1268,7 @@ export function HistoryClient({
                       Nenhuma venda nesta sessão.
                     </p>
                   ) : (
-                    <div className="space-y-3">
+                    <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
                       {cashRegisterDetailsQuery.data.sales.map((sale) => {
                         const paymentText = [
                           ...sale.payments.map(
