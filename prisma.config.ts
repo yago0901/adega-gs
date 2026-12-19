@@ -3,12 +3,30 @@
 import "dotenv/config";
 import { defineConfig } from "prisma/config";
 
+// `prisma migrate` precisa de um advisory lock de sessão, que o pooler do Neon
+// (PgBouncer em modo transação) não mantém. O app continua usando o pooler.
+function getMigrationUrl() {
+  const directUrl = process.env["DIRECT_URL"];
+  if (directUrl) return directUrl;
+
+  const databaseUrl = process.env["DATABASE_URL"];
+  if (!databaseUrl) return databaseUrl;
+
+  try {
+    const url = new URL(databaseUrl);
+    url.hostname = url.hostname.replace("-pooler.", ".");
+    return url.toString();
+  } catch {
+    return databaseUrl;
+  }
+}
+
 export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: {
     path: "prisma/migrations",
   },
   datasource: {
-    url: process.env["DATABASE_URL"],
+    url: getMigrationUrl(),
   },
 });
