@@ -48,6 +48,7 @@ import {
   DeliveriesTab,
   type DeliveryOrder,
 } from "./components/deliveries/DeliveriesTab";
+import { CustomerFormModal } from "@/app/dashboard/(app)/clients/customer-form-modal";
 
 type CompositionOption = {
   id: string;
@@ -665,6 +666,7 @@ export default function PosClient({
     null,
   );
   const [showReceiveDebtModal, setShowReceiveDebtModal] = useState(false);
+  const [showNewCustomerModal, setShowNewCustomerModal] = useState(false);
   const [showManageCashModal, setShowManageCashModal] = useState(false);
   const [manageCashNotice, setManageCashNotice] = useState("");
   const [isDelivery, setIsDelivery] = useState(false);
@@ -982,6 +984,7 @@ export default function PosClient({
         showCloseModal ||
         Boolean(cashMovementType) ||
         showReceiveDebtModal ||
+        showNewCustomerModal ||
         showManageCashModal ||
         showPaymentModal ||
         showDeliverySetupModal ||
@@ -1006,10 +1009,7 @@ export default function PosClient({
         event.preventDefault();
         setActiveView("SALES");
         setShowCustomerSection(true);
-        setShowCustomerOptions(true);
-        window.setTimeout(() => {
-          document.getElementById("customerSearch")?.focus();
-        }, 0);
+        setShowNewCustomerModal(true);
         return;
       }
 
@@ -1049,6 +1049,7 @@ export default function PosClient({
     showCloseModal,
     cashMovementType,
     showReceiveDebtModal,
+    showNewCustomerModal,
     showManageCashModal,
     showPaymentModal,
     showDeliverySetupModal,
@@ -1978,7 +1979,7 @@ export default function PosClient({
         </div>
       )}
 
-      {showCloseModal && canManageCashRegister && cashRegister && (
+      {showCloseModal && cashRegister && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
           onClick={() => setShowCloseModal(false)}
@@ -2303,6 +2304,15 @@ export default function PosClient({
                   aria-hidden
                 />
                 {cashRegister ? cashRegister.name : "Nenhum caixa selecionado"}
+                {cashRegister ? (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCashRegisterId(null)}
+                    className="ml-1 rounded px-1 text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline"
+                  >
+                    Trocar caixa
+                  </button>
+                ) : null}
               </p>
             </div>
           </div>
@@ -2375,24 +2385,26 @@ export default function PosClient({
                 >
                   − Sangria
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCountedAmounts({
-                      cash: "",
-                      pix: "",
-                      creditCard: "",
-                      debitCard: "",
-                    });
-                    setClosingError("");
-                    setShowCloseModal(true);
-                  }}
-                  className="rounded-xl border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-50"
-                >
-                  Fechar caixa
-                </button>
               </>
+            ) : null}
+
+            {cashRegister ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setCountedAmounts({
+                    cash: "",
+                    pix: "",
+                    creditCard: "",
+                    debitCard: "",
+                  });
+                  setClosingError("");
+                  setShowCloseModal(true);
+                }}
+                className="rounded-xl border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-50"
+              >
+                Fechar caixa
+              </button>
             ) : null}
 
             <SignOutButton />
@@ -2887,6 +2899,18 @@ export default function PosClient({
         </div>
       )}
 
+      {showNewCustomerModal && (
+        <CustomerFormModal
+          open
+          customerId={null}
+          onOpenChange={setShowNewCustomerModal}
+          onSaved={() => {
+            showToast("Cliente cadastrado com sucesso!", "success");
+            router.refresh();
+          }}
+        />
+      )}
+
       {showReceiveDebtModal && cashRegister && activeView === "SALES" && (
         <ReceiveDebtModal
           cashRegisterId={cashRegisterId}
@@ -3025,7 +3049,7 @@ export default function PosClient({
                     onClick={() => setShowCustomerSection(true)}
                     className="text-sm font-medium text-blue-600 hover:underline disabled:opacity-50"
                   >
-                    + Adicionar cliente (F5)
+                    + Adicionar cliente
                   </button>
                 ) : (
                   <div className="space-y-2">
@@ -3104,6 +3128,17 @@ export default function PosClient({
                           </div>
                         )}
                       </div>
+
+                      <button
+                        type="button"
+                        disabled={isSaleAwaitingConfirmation}
+                        onClick={() => setShowNewCustomerModal(true)}
+                        title="Cadastrar novo cliente (F5)"
+                        aria-label="Cadastrar novo cliente (F5)"
+                        className="flex h-[38px] shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-3 text-sm font-bold text-blue-700 transition hover:bg-blue-100 disabled:opacity-50"
+                      >
+                        + <span className="ml-1 text-[11px] font-medium">F5</span>
+                      </button>
 
                       {selectedCustomer ? (
                         <button

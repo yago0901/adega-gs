@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireModuleAccess } from "@/lib/permissions";
+import { requireAnyModuleAccess, requireModuleAccess } from "@/lib/permissions";
 import {
   listCustomers,
   type CustomerListInput,
@@ -154,7 +154,11 @@ export async function getCustomerForEditAction(id: string) {
 }
 
 export async function saveCustomer(formData: FormData, id?: string) {
-  await requireModuleAccess("CUSTOMERS");
+  if (id) {
+    await requireModuleAccess("CUSTOMERS");
+  } else {
+    await requireAnyModuleAccess(["CUSTOMERS", "POS"]);
+  }
 
   try {
     const data = parseCustomerPersonalData(formData);

@@ -21,12 +21,14 @@ type CustomerFormModalProps = {
   open: boolean;
   customerId: string | null;
   onOpenChange: (open: boolean) => void;
+  onSaved?: () => void;
 };
 
 export function CustomerFormModal({
   open,
   customerId,
   onOpenChange,
+  onSaved,
 }: CustomerFormModalProps) {
   const queryClient = useQueryClient();
   const formRef = useRef<HTMLFormElement>(null);
@@ -101,6 +103,7 @@ export function CustomerFormModal({
       }
 
       await queryClient.invalidateQueries({ queryKey: ["customers"] });
+      onSaved?.();
       onOpenChange(false);
     });
   }

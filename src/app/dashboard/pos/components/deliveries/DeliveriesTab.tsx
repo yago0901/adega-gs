@@ -3,6 +3,10 @@
 import { useState } from "react";
 import { DeliveryDetailsModal } from "./DeliveryDetailsModal";
 import {
+  CompleteDeliveryModal,
+  type ConfirmedDeliveryPayment,
+} from "./CompleteDeliveryModal";
+import {
   CancelDeliveryModal,
   type CancellationResolution,
 } from "./CancelDeliveryModal";
@@ -90,6 +94,8 @@ export function DeliveriesTab({
     useState<DeliveryOrder | null>(null);
   const [cancellingDelivery, setCancellingDelivery] =
     useState<DeliveryOrder | null>(null);
+  const [completingDelivery, setCompletingDelivery] =
+    useState<DeliveryOrder | null>(null);
   const router = useRouter();
   const [dispatchingId, setDispatchingId] = useState<string | null>(null);
   const [completingId, setCompletingId] = useState<string | null>(null);
@@ -144,19 +150,22 @@ export function DeliveriesTab({
     }
   }
 
-  async function handleComplete(delivery: DeliveryOrder) {
+  async function handleComplete(
+    delivery: DeliveryOrder,
+    confirmedPayments: ConfirmedDeliveryPayment[],
+  ) {
     setCompletingId(delivery.id);
     setErrors((prev) => ({ ...prev, [delivery.id]: "" }));
 
     try {
-      const result = await completeDelivery(cashRegisterId, delivery.id);
+      const result = await completeDelivery(
+        cashRegisterId,
+        delivery.id,
+        confirmedPayments,
+      );
 
       if (!result.success) {
-        setErrors((prev) => ({
-          ...prev,
-          [delivery.id]: result.error,
-        }));
-        return;
+        throw new Error(result.error);
       }
 
       const address =
@@ -173,6 +182,18 @@ export function DeliveriesTab({
             }
           : null;
 
+      const totalNumber = Number(delivery.sale.total);
+      const paidTotal = confirmedPayments.reduce(
+        (sum, payment) => sum + Number(payment.amount),
+        0,
+      );
+      const cashReceived = confirmedPayments.reduce(
+        (sum, payment) =>
+          payment.method === "CASH" ? sum + Number(payment.amount) : sum,
+        0,
+      );
+      const changeAmount = Math.max(0, paidTotal - totalNumber);
+
       try {
         await printCompletedDelivery({
           saleId: delivery.sale.id,
@@ -185,14 +206,14 @@ export function DeliveriesTab({
             qty: Number(item.quantity),
             unitPrice: Number(item.unitPrice),
           })),
-          total: Number(delivery.sale.total),
-          payments: delivery.payments.map((payment) => ({
+          total: totalNumber,
+          payments: confirmedPayments.map((payment) => ({
             type: payment.type,
             method: payment.method,
             amount: Number(payment.amount),
           })),
-          cashReceived: Number(delivery.predictedCashReceived),
-          changeAmount: Number(delivery.predictedChangeAmount),
+          cashReceived,
+          changeAmount,
           deliveryFee: Number(delivery.sale.deliveryFee),
         });
       } catch (error) {
@@ -204,12 +225,8 @@ export function DeliveriesTab({
         );
       }
 
+      setCompletingDelivery(null);
       router.refresh();
-    } catch {
-      setErrors((prev) => ({
-        ...prev,
-        [delivery.id]: "Erro de comunicação ao concluir. Atualize a página.",
-      }));
     } finally {
       setCompletingId(null);
     }
@@ -420,7 +437,7 @@ export function DeliveriesTab({
                           <>
                             <button
                               type="button"
-                              onClick={() => handleComplete(delivery)}
+                              onClick={() => setCompletingDelivery(delivery)}
                               disabled={completingId === delivery.id}
                               className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                             >
@@ -458,6 +475,19 @@ export function DeliveriesTab({
         <DeliveryDetailsModal
           delivery={selectedDelivery}
           onClose={() => setSelectedDelivery(null)}
+        />
+      )}
+
+      {completingDelivery && (
+        <CompleteDeliveryModal
+          delivery={completingDelivery}
+          isPending={completingId === completingDelivery.id}
+          onConfirm={(payments) => handleComplete(completingDelivery, payments)}
+          onClose={() => {
+            if (!completingId) {
+              setCompletingDelivery(null);
+            }
+          }}
         />
       )}
 

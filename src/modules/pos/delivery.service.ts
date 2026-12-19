@@ -138,10 +138,24 @@ export async function dispatchDeliveryRecord(
   }
 }
 
+export type ConfirmedDeliveryPaymentInput = {
+  type: "PREPAID" | "TO_COLLECT";
+  method: "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD";
+  amount: string;
+};
+
+const VALID_PAYMENT_METHODS = new Set([
+  "CASH",
+  "PIX",
+  "CREDIT_CARD",
+  "DEBIT_CARD",
+]);
+
 export async function completeDeliveryRecord(
   userId: string,
   cashRegisterId: string,
   deliveryId: string,
+  confirmedPayments?: ConfirmedDeliveryPaymentInput[],
 ): Promise<CompleteDeliveryResult> {
   try {
     if (typeof deliveryId !== "string" || !deliveryId.trim()) {
@@ -184,6 +198,7 @@ export async function completeDeliveryRecord(
               select: {
                 id: true,
                 status: true,
+                total: true,
               },
             },
           },
@@ -205,27 +220,107 @@ export async function completeDeliveryRecord(
           );
         }
 
-        if (delivery.payments.length === 0) {
+        const cashRegister = await lockOpenCashRegister(tx, cashRegisterId);
+
+        let effectivePayments = delivery.payments;
+        let effectiveCashReceived = delivery.predictedCashReceived;
+        let effectiveChangeAmount = delivery.predictedChangeAmount;
+
+        if (confirmedPayments) {
+          if (!Array.isArray(confirmedPayments) || confirmedPayments.length === 0) {
+            throw new Error("Informe pelo menos uma forma de pagamento.");
+          }
+
+          const parsedPayments = confirmedPayments.map((payment) => {
+            if (
+              payment.type !== "PREPAID" &&
+              payment.type !== "TO_COLLECT"
+            ) {
+              throw new Error("Tipo de pagamento inválido.");
+            }
+
+            if (!VALID_PAYMENT_METHODS.has(payment.method)) {
+              throw new Error("Forma de pagamento inválida.");
+            }
+
+            const normalized = String(payment.amount ?? "")
+              .trim()
+              .replace(",", ".");
+            if (!/^\d+(\.\d{1,2})?$/.test(normalized)) {
+              throw new Error("Informe valores de pagamento válidos.");
+            }
+
+            const amount = new Prisma.Decimal(normalized);
+            if (amount.lte(0) || amount.gt("9999999999.99")) {
+              throw new Error("Os valores de pagamento devem ser maiores que zero.");
+            }
+
+            return {
+              type: payment.type,
+              method: payment.method,
+              amount,
+            };
+          });
+
+          const paymentsSum = parsedPayments.reduce(
+            (sum, payment) => sum.plus(payment.amount),
+            new Prisma.Decimal(0),
+          );
+
+          if (paymentsSum.lt(delivery.sale.total)) {
+            throw new Error(
+              "A soma dos pagamentos confirmados é menor que o total da entrega.",
+            );
+          }
+
+          const cashSum = parsedPayments.reduce(
+            (sum, payment) =>
+              payment.method === "CASH" ? sum.plus(payment.amount) : sum,
+            new Prisma.Decimal(0),
+          );
+          const change = paymentsSum.minus(delivery.sale.total);
+
+          if (change.gt(0) && cashSum.lt(change)) {
+            throw new Error(
+              "O valor pago excede o total da entrega. Troco só é permitido em dinheiro.",
+            );
+          }
+
+          await tx.deliveryPayment.deleteMany({
+            where: { deliveryId: delivery.id },
+          });
+
+          await tx.deliveryPayment.createMany({
+            data: parsedPayments.map((payment) => ({
+              deliveryId: delivery.id,
+              type: payment.type,
+              method: payment.method,
+              amount: payment.amount,
+            })),
+          });
+
+          effectivePayments = parsedPayments;
+          effectiveCashReceived = cashSum;
+          effectiveChangeAmount = change;
+        } else if (delivery.payments.length === 0) {
           throw new Error(
             "Esta entrega não possui pagamentos registrados.",
           );
         }
-
-        const cashRegister = await lockOpenCashRegister(tx, cashRegisterId);
 
         const totalsByMethod = new Map<
           "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD",
           Prisma.Decimal
         >();
 
-        for (const payment of delivery.payments) {
+        for (const payment of effectivePayments) {
           const current =
             totalsByMethod.get(payment.method) ?? new Prisma.Decimal(0);
           totalsByMethod.set(payment.method, current.plus(payment.amount));
         }
 
         const cashTotal = totalsByMethod.get("CASH") ?? new Prisma.Decimal(0);
-        const cashApplied = cashTotal.minus(delivery.predictedChangeAmount);
+        const cashApplied = cashTotal.minus(effectiveChangeAmount);
 
         if (cashApplied.lt(0)) {
           throw new Error(
@@ -272,6 +367,8 @@ export async function completeDeliveryRecord(
             status: "COMPLETED",
             returnedAt,
             returnedById: userId,
+            predictedCashReceived: effectiveCashReceived,
+            predictedChangeAmount: effectiveChangeAmount,
           },
         });
 
@@ -289,8 +386,8 @@ export async function completeDeliveryRecord(
           data: {
             status: "COMPLETED",
             cashRegisterId: cashRegister.id,
-            cashReceived: delivery.predictedCashReceived,
-            changeAmount: delivery.predictedChangeAmount,
+            cashReceived: effectiveCashReceived,
+            changeAmount: effectiveChangeAmount,
           },
         });
 

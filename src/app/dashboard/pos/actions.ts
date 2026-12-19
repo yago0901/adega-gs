@@ -55,7 +55,7 @@ export async function closeCashRegister(
     debitCard: string;
   },
 ) {
-  const session = await requireCashRegisterManagement();
+  const session = await requireModuleAccess("POS");
   const result = await closeCashRegisterRecord(
     cashRegisterId,
     countedAmounts,
@@ -191,12 +191,18 @@ export async function dispatchDelivery(
 export async function completeDelivery(
   cashRegisterId: string,
   deliveryId: string,
+  confirmedPayments?: {
+    type: "PREPAID" | "TO_COLLECT";
+    method: "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD";
+    amount: string;
+  }[],
 ) {
   const session = await requireModuleAccess("POS");
   const result = await completeDeliveryRecord(
     session.user.id,
     cashRegisterId,
     deliveryId,
+    confirmedPayments,
   );
   if (result.success) {
     revalidatePath("/dashboard/pos");

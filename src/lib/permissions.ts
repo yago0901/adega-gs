@@ -103,6 +103,53 @@ export async function requireModuleAccess(
   return session;
 }
 
+export async function requireAnyModuleAccess(
+  modules: Array<
+    | "POS"
+    | "STOCK"
+    | "EMPLOYEES"
+    | "PRODUCTS"
+    | "FINANCE"
+    | "HISTORY"
+    | "CUSTOMERS"
+    | "FIADOS"
+    | "MOTOBOYS"
+  >,
+) {
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
+
+  if (!session) {
+    redirect("/");
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: {
+      active: true,
+      role: true,
+      accesses: {
+        select: { module: true },
+      },
+    },
+  });
+
+  if (!user || !user.active) {
+    redirect("/");
+  }
+
+  const allowed =
+    user.role === "ADMIN" ||
+    user.accesses.some((access) => modules.includes(access.module));
+
+  if (!allowed) {
+    redirect("/dashboard");
+  }
+
+  return session;
+}
+
 export async function requireAdmin() {
   const session = await auth.api.getSession({
     headers: await headers(),
