@@ -880,7 +880,11 @@ export async function finalizeSaleRecord(
                 : [],
             ).length;
 
-          if (selectedPriceAlternativeCount !== 1) {
+          const hasPriceVariantGroup = product.comboChoiceGroups.some(
+            (group) => group.kind === "PRICE_VARIANT",
+          );
+
+          if (hasPriceVariantGroup && selectedPriceAlternativeCount !== 1) {
             throw new Error(
               `Selecione exatamente uma alternativa de preço para o combo ${product.name}.`,
             );
