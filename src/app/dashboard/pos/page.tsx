@@ -35,6 +35,7 @@ async function PosContent() {
     deliveries,
     motoboys,
     openCashRegisters,
+    deliveryDrafts,
   } = await loadPosPageData(session.user.id);
 
   return (
@@ -47,6 +48,7 @@ async function PosContent() {
       deliveries={deliveries}
       motoboys={motoboys}
       openCashRegisters={openCashRegisters}
+      deliveryDrafts={deliveryDrafts}
     />
   );
 }

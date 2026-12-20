@@ -36,6 +36,8 @@ import {
   closeCashRegister,
   registerCashSupply,
   registerCashWithdrawal,
+  saveDeliveryDraft,
+  deleteDeliveryDraft,
   searchPosProductsAction,
 } from "./actions";
 import CompositionSetupModal from "./CompositionSetupModal";
@@ -46,6 +48,7 @@ import ReceiveDebtModal from "./ReceiveDebtModal";
 import SignOutButton from "../sign-out-button";
 import {
   DeliveriesTab,
+  type DeliveryDraftItem,
   type DeliveryOrder,
 } from "./components/deliveries/DeliveriesTab";
 import { CustomerFormModal } from "@/app/dashboard/(app)/clients/customer-form-modal";
@@ -574,6 +577,7 @@ export default function PosClient({
   canManageCashRegister,
   showBackToDashboard,
   deliveries,
+  deliveryDrafts,
 }: {
   products: Product[];
   productsMeta: {
@@ -588,6 +592,7 @@ export default function PosClient({
   canManageCashRegister: boolean;
   showBackToDashboard: boolean;
   deliveries: DeliveryOrder[];
+  deliveryDrafts: DeliveryDraftItem[];
 }) {
 
   const router = useRouter();
@@ -667,6 +672,8 @@ export default function PosClient({
   );
   const [showReceiveDebtModal, setShowReceiveDebtModal] = useState(false);
   const [showNewCustomerModal, setShowNewCustomerModal] = useState(false);
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [showManageCashModal, setShowManageCashModal] = useState(false);
   const [manageCashNotice, setManageCashNotice] = useState("");
   const [isDelivery, setIsDelivery] = useState(false);
@@ -1367,6 +1374,11 @@ export default function PosClient({
 
         setPendingOpenings([]);
         setPendingSaleItems(null);
+        if (editingDraftId) {
+          void deleteDeliveryDraft(editingDraftId);
+          setEditingDraftId(null);
+        }
+
         setCart([]);
         setPayments([
           {
@@ -3614,21 +3626,76 @@ export default function PosClient({
                   </p>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => setShowPaymentModal(true)}
-                  disabled={
-                    cart.length === 0 ||
-                    isPending ||
-                    hasIncompleteComposition ||
-                    isSaleAwaitingConfirmation ||
-                    (isDelivery &&
-                      (!selectedCustomerId || !currentDeliveryAddress))
-                  }
-                  className="w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Ir para pagamento (F2)
-                </button>
+                <div className={isDelivery ? "grid grid-cols-2 gap-2" : ""}>
+                  {isDelivery && (
+                    <button
+                      type="button"
+                      disabled={
+                        cart.length === 0 ||
+                        isPending ||
+                        savingDraft ||
+                        isSaleAwaitingConfirmation
+                      }
+                      onClick={async () => {
+                        setSavingDraft(true);
+                        try {
+                          const result = await saveDeliveryDraft({
+                            id: editingDraftId,
+                            customerId: selectedCustomerId || null,
+                            customerName: selectedCustomer?.name ?? null,
+                            customerPhone: selectedCustomer?.phone ?? null,
+                            selectedAddressId: selectedAddressId || null,
+                            temporaryAddress,
+                            items: cart,
+                          });
+
+                          if (!result.success) {
+                            showToast(result.error, "error");
+                            return;
+                          }
+
+                          setCart([]);
+                          setEditingDraftId(null);
+                          setSelectedCustomerId("");
+                          setSelectedAddressId("");
+                          setCustomerSearch("");
+                          setTemporaryAddress(null);
+                          setIsDelivery(false);
+                          setDeliveryPayments([]);
+                          setShowCustomerSection(false);
+                          showToast("Rascunho de entrega salvo!", "success");
+                          setActiveView("DELIVERIES");
+                          router.refresh();
+                        } finally {
+                          setSavingDraft(false);
+                        }
+                      }}
+                      className="w-full rounded-lg border border-amber-300 bg-amber-50 px-3 py-3 text-sm font-semibold text-amber-900 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {savingDraft
+                        ? "Salvando..."
+                        : editingDraftId
+                          ? "Salvar rascunho"
+                          : "Criar rascunho"}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setShowPaymentModal(true)}
+                    disabled={
+                      cart.length === 0 ||
+                      isPending ||
+                      hasIncompleteComposition ||
+                      isSaleAwaitingConfirmation ||
+                      (isDelivery &&
+                        (!selectedCustomerId || !currentDeliveryAddress))
+                    }
+                    className="w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Ir para pagamento (F2)
+                  </button>
+                </div>
               </div>
             </aside>
           </div>
@@ -3638,6 +3705,41 @@ export default function PosClient({
           deliveries={deliveries}
           motoboys={motoboys}
           cashRegisterId={cashRegisterId}
+          drafts={deliveryDrafts}
+          onEditDraft={(draft) => {
+            setCart(draft.items as CartItem[]);
+            setEditingDraftId(draft.id);
+            setIsDelivery(true);
+            setShowCustomerSection(true);
+            setSelectedCustomerId(draft.customerId ?? "");
+            setSelectedAddressId(draft.selectedAddressId ?? "");
+            setCustomerSearch(
+              draft.customerName
+                ? `${draft.customerName}${draft.customerPhone ? ` — ${draft.customerPhone}` : ""}`
+                : "",
+            );
+            setTemporaryAddress(
+              (draft.temporaryAddress as DeliveryAddress | null) ?? null,
+            );
+            setDeliveryPayments([]);
+            setActiveView("SALES");
+            showToast(
+              "Rascunho carregado no carrinho. Edite e finalize quando estiver pronto.",
+              "success",
+            );
+          }}
+          onDeleteDraft={async (draftId) => {
+            const result = await deleteDeliveryDraft(draftId);
+            if (!result.success) {
+              showToast(result.error, "error");
+              return;
+            }
+            if (editingDraftId === draftId) {
+              setEditingDraftId(null);
+            }
+            showToast("Rascunho excluído.", "success");
+            router.refresh();
+          }}
         />
       )}
       </div>

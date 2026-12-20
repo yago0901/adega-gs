@@ -29,8 +29,14 @@ export async function loadPosPageData(userId: string) {
   const showBackToDashboard =
     user?.role === "ADMIN" || (user?.accesses.length ?? 0) > 1;
 
-  const [openCashRegisters, productsPage, customers, deliveries, motoboys] =
-    await Promise.all([
+  const [
+    openCashRegisters,
+    productsPage,
+    customers,
+    deliveries,
+    motoboys,
+    deliveryDrafts,
+  ] = await Promise.all([
       prisma.cashRegister.findMany({
         where: {
           status: "OPEN",
@@ -168,6 +174,24 @@ export async function loadPosPageData(userId: string) {
           name: "asc",
         },
       }),
+
+      prisma.deliveryDraft.findMany({
+        orderBy: { updatedAt: "desc" },
+        select: {
+          id: true,
+          customerId: true,
+          customerName: true,
+          customerPhone: true,
+          selectedAddressId: true,
+          temporaryAddress: true,
+          items: true,
+          createdAt: true,
+          updatedAt: true,
+          createdBy: {
+            select: { name: true },
+          },
+        },
+      }),
     ]);
 
   const formattedCustomers = customers.map((customer) => ({
@@ -246,6 +270,18 @@ export async function loadPosPageData(userId: string) {
       openingAmount: cashRegister.openingAmount.toString(),
       openedAt: cashRegister.openedAt.toISOString(),
       openedByName: cashRegister.openedBy.name,
+    })),
+    deliveryDrafts: deliveryDrafts.map((draft) => ({
+      id: draft.id,
+      customerId: draft.customerId,
+      customerName: draft.customerName,
+      customerPhone: draft.customerPhone,
+      selectedAddressId: draft.selectedAddressId,
+      temporaryAddress: draft.temporaryAddress,
+      items: Array.isArray(draft.items) ? draft.items : [],
+      createdAt: draft.createdAt.toISOString(),
+      updatedAt: draft.updatedAt.toISOString(),
+      createdByName: draft.createdBy.name,
     })),
   };
 }

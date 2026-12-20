@@ -122,6 +122,7 @@ model User {
   resolvedDeliveryCancellations Delivery[]     @relation("DeliveryCancellationResolver")
 
   customerAccountMovements CustomerAccountMovement[]
+  deliveryDrafts           DeliveryDraft[]
 }
 
 model Session {
@@ -912,4 +913,22 @@ model GoogleDriveBackup {
   connectedByUserId String?
   connectedAt       DateTime @default(now())
   updatedAt         DateTime @updatedAt
+}
+
+/// Rascunho de entrega criado no PDV antes de virar venda/entrega efetiva.
+model DeliveryDraft {
+  id                String   @id @default(cuid())
+  customerId        String?
+  customerName      String?
+  customerPhone     String?
+  selectedAddressId String?
+  temporaryAddress  Json?
+  items             Json
+  createdById       String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  createdBy User @relation(fields: [createdById], references: [id])
+
+  @@index([createdAt])
 }

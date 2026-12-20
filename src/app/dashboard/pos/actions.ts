@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/prisma";
+import { Prisma } from "@/generated/prisma/client";
 import { requireModuleAccess, requireCashRegisterManagement } from "@/lib/permissions";
 import type { ListQueryInput } from "@/lib/list-query";
 import {
@@ -233,4 +235,82 @@ export async function cancelDelivery(
     revalidatePath("/dashboard/fiados");
   }
   return result;
+}
+
+export async function saveDeliveryDraft(input: {
+  id?: string | null;
+  customerId?: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  selectedAddressId?: string | null;
+  temporaryAddress?: unknown;
+  items: unknown[];
+}) {
+  const session = await requireModuleAccess("POS");
+
+  try {
+    if (!Array.isArray(input.items) || input.items.length === 0) {
+      return {
+        success: false as const,
+        error: "Adicione ao menos um item para criar o rascunho.",
+      };
+    }
+
+    const data = {
+      customerId: input.customerId || null,
+      customerName: input.customerName?.trim() || null,
+      customerPhone: input.customerPhone?.trim() || null,
+      selectedAddressId: input.selectedAddressId || null,
+      temporaryAddress:
+        input.temporaryAddress !== undefined && input.temporaryAddress !== null
+          ? (input.temporaryAddress as Prisma.InputJsonValue)
+          : Prisma.JsonNull,
+      items: input.items as Prisma.InputJsonValue,
+    };
+
+    const draft = input.id
+      ? await prisma.deliveryDraft.update({
+          where: { id: input.id },
+          data,
+          select: { id: true },
+        })
+      : await prisma.deliveryDraft.create({
+          data: {
+            ...data,
+            createdById: session.user.id,
+          },
+          select: { id: true },
+        });
+
+    revalidatePath("/dashboard/pos");
+    return { success: true as const, id: draft.id };
+  } catch (error) {
+    return {
+      success: false as const,
+      error:
+        error instanceof Error
+          ? error.message
+          : "Não foi possível salvar o rascunho de entrega.",
+    };
+  }
+}
+
+export async function deleteDeliveryDraft(id: string) {
+  await requireModuleAccess("POS");
+
+  try {
+    await prisma.deliveryDraft.deleteMany({
+      where: { id },
+    });
+    revalidatePath("/dashboard/pos");
+    return { success: true as const };
+  } catch (error) {
+    return {
+      success: false as const,
+      error:
+        error instanceof Error
+          ? error.message
+          : "Não foi possível excluir o rascunho.",
+    };
+  }
 }

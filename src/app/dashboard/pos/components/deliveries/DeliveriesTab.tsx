@@ -74,10 +74,26 @@ type Motoboy = {
   phone: string;
 };
 
+export type DeliveryDraftItem = {
+  id: string;
+  customerId: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  selectedAddressId: string | null;
+  temporaryAddress: unknown;
+  items: unknown[];
+  createdAt: string;
+  updatedAt: string;
+  createdByName: string;
+};
+
 type DeliveriesTabProps = {
   deliveries: DeliveryOrder[];
   motoboys: Motoboy[];
   cashRegisterId: string;
+  drafts: DeliveryDraftItem[];
+  onEditDraft: (draft: DeliveryDraftItem) => void;
+  onDeleteDraft: (draftId: string) => Promise<void>;
 };
 
 const currency = new Intl.NumberFormat("pt-BR", {
@@ -85,11 +101,49 @@ const currency = new Intl.NumberFormat("pt-BR", {
   currency: "BRL",
 });
 
+function matchesCustomerSearch(
+  query: string,
+  name: string | null | undefined,
+  phone: string | null | undefined,
+) {
+  const normalizedQuery = query
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+
+  if (!normalizedQuery) return true;
+
+  const normalizedName = (name ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+
+  if (normalizedName.includes(normalizedQuery)) return true;
+
+  const normalizedPhone = (phone ?? "").toLowerCase();
+  if (normalizedPhone.includes(normalizedQuery)) return true;
+
+  const queryDigits = normalizedQuery.replace(/\D/g, "");
+  if (queryDigits.length > 0) {
+    const phoneDigits = (phone ?? "").replace(/\D/g, "");
+    if (phoneDigits.includes(queryDigits)) return true;
+  }
+
+  return false;
+}
+
 export function DeliveriesTab({
   deliveries,
   motoboys,
   cashRegisterId,
+  drafts,
+  onEditDraft,
+  onDeleteDraft,
 }: DeliveriesTabProps) {
+  const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
+  const [draftSearch, setDraftSearch] = useState("");
+  const [deliverySearch, setDeliverySearch] = useState("");
   const [selectedDelivery, setSelectedDelivery] =
     useState<DeliveryOrder | null>(null);
   const [cancellingDelivery, setCancellingDelivery] =
@@ -268,8 +322,146 @@ export function DeliveriesTab({
     }
   }
 
+  const filteredDrafts = drafts.filter((draft) =>
+    matchesCustomerSearch(draftSearch, draft.customerName, draft.customerPhone),
+  );
+
+  const filteredDeliveries = deliveries.filter((delivery) =>
+    matchesCustomerSearch(
+      deliverySearch,
+      delivery.sale.customer?.name,
+      delivery.sale.customer?.phone,
+    ),
+  );
+
   return (
-    <section className="space-y-4">
+    <section className="grid gap-4 xl:grid-cols-[minmax(340px,2fr)_5fr]">
+      <div className="flex h-[calc(100vh-13rem)] min-h-[420px] flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50/50 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-bold text-amber-950">
+              Rascunhos de entrega
+            </h2>
+            <p className="text-xs text-amber-800">
+              Ainda não baixaram estoque nem foram impressos.
+            </p>
+          </div>
+          <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900">
+            {draftSearch.trim()
+              ? `${filteredDrafts.length} de ${drafts.length}`
+              : `${drafts.length} ${drafts.length === 1 ? "rascunho" : "rascunhos"}`}
+          </span>
+        </div>
+
+        <input
+          type="search"
+          value={draftSearch}
+          onChange={(event) => setDraftSearch(event.target.value)}
+          placeholder="Pesquisar por nome ou telefone..."
+          className="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm text-gray-800 outline-none placeholder:text-gray-400 focus:border-amber-400 focus:ring-2 focus:ring-amber-100"
+        />
+
+        {drafts.length === 0 ? (
+          <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-amber-300 bg-white p-6 text-center">
+            <p className="text-sm text-gray-500">
+              Nenhum rascunho. Na tela de vendas, marque Entrega e clique em
+              Criar rascunho.
+            </p>
+          </div>
+        ) : filteredDrafts.length === 0 ? (
+          <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-amber-300 bg-white p-6 text-center">
+            <p className="text-sm text-gray-500">
+              Nenhum rascunho encontrado para &ldquo;{draftSearch}&rdquo;.
+            </p>
+          </div>
+        ) : (
+          <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-amber-200 bg-white">
+            <table className="w-full text-left text-sm">
+              <thead className="sticky top-0 z-10 bg-amber-50 text-xs uppercase text-amber-900">
+                <tr>
+                  <th className="px-3 py-3">Rascunho</th>
+                  <th className="px-3 py-3 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {filteredDrafts.map((draft) => {
+                  const itemsList = Array.isArray(draft.items)
+                    ? (draft.items as Array<{
+                        product?: { name?: string };
+                        quantity?: number;
+                      }>)
+                    : [];
+                  const itemsSummary = itemsList
+                    .map(
+                      (item) =>
+                        `${item.quantity ?? 1}× ${item.product?.name ?? "Item"}`,
+                    )
+                    .join(", ");
+
+                  return (
+                    <tr key={draft.id} className="align-top">
+                      <td className="px-3 py-3">
+                        <div className="flex items-center gap-2">
+                          <p className="font-semibold text-gray-900">
+                            {draft.customerName || "Cliente não definido"}
+                          </p>
+                          <span className="text-xs text-gray-400">
+                            {new Date(draft.updatedAt).toLocaleTimeString(
+                              "pt-BR",
+                              { hour: "2-digit", minute: "2-digit" },
+                            )}
+                          </span>
+                        </div>
+                        {draft.customerPhone && (
+                          <p className="text-xs text-gray-500">
+                            {draft.customerPhone}
+                          </p>
+                        )}
+                        <p className="mt-1 line-clamp-2 text-xs text-gray-600">
+                          {itemsSummary || "Sem itens"}
+                        </p>
+                        <p className="mt-1 text-[11px] text-gray-400">
+                          Criado por {draft.createdByName}
+                        </p>
+                      </td>
+                      <td className="px-3 py-3">
+                        <div className="flex flex-col items-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onEditDraft(draft)}
+                            className="whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                          >
+                            Editar / Finalizar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingDraftId === draft.id}
+                            onClick={async () => {
+                              setDeletingDraftId(draft.id);
+                              try {
+                                await onDeleteDraft(draft.id);
+                              } finally {
+                                setDeletingDraftId(null);
+                              }
+                            }}
+                            className="rounded-lg px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+                          >
+                            {deletingDraftId === draft.id
+                              ? "Excluindo..."
+                              : "Excluir"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="flex h-[calc(100vh-13rem)] min-h-[420px] min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-gray-900">
@@ -282,13 +474,22 @@ export function DeliveriesTab({
         </div>
 
         <span className="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-700">
-          {deliveries.length}{" "}
-          {deliveries.length === 1 ? "pedido" : "pedidos"}
+          {deliverySearch.trim()
+            ? `${filteredDeliveries.length} de ${deliveries.length}`
+            : `${deliveries.length} ${deliveries.length === 1 ? "pedido" : "pedidos"}`}
         </span>
       </div>
 
+      <input
+        type="search"
+        value={deliverySearch}
+        onChange={(event) => setDeliverySearch(event.target.value)}
+        placeholder="Pesquisar por nome ou telefone..."
+        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none placeholder:text-gray-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+      />
+
       {deliveries.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-gray-300 bg-white p-12 text-center">
+        <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-gray-300 bg-white p-12 text-center">
           <h3 className="font-semibold text-gray-800">
             Nenhuma entrega pendente
           </h3>
@@ -296,10 +497,19 @@ export function DeliveriesTab({
             Quando uma venda para entrega for registrada, ela aparecerá aqui.
           </p>
         </div>
+      ) : filteredDeliveries.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-gray-300 bg-white p-12 text-center">
+          <h3 className="font-semibold text-gray-800">
+            Nenhuma entrega encontrada
+          </h3>
+          <p className="mt-2 text-sm text-gray-500">
+            Nenhum pedido encontrado para &ldquo;{deliverySearch}&rdquo;.
+          </p>
+        </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
-          <table className="w-full min-w-[900px] text-left text-sm">
-            <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+        <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-gray-200 bg-white">
+          <table className="w-full min-w-[820px] text-left text-sm">
+            <thead className="sticky top-0 z-10 bg-gray-50 text-xs uppercase text-gray-500">
               <tr>
                 <th className="px-4 py-3">Pedido</th>
                 <th className="px-4 py-3">Cliente</th>
@@ -311,7 +521,7 @@ export function DeliveriesTab({
             </thead>
 
             <tbody className="divide-y divide-gray-100">
-              {deliveries.map((delivery) => {
+              {filteredDeliveries.map((delivery) => {
                 const isPending = delivery.status === "PENDING";
                 const selectedMotoboy =
                   selectedMotoboys[delivery.id] ?? "";
@@ -470,6 +680,7 @@ export function DeliveriesTab({
           </table>
         </div>
       )}
+      </div>
 
       {selectedDelivery && (
         <DeliveryDetailsModal

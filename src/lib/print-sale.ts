@@ -171,7 +171,9 @@ export async function printRegisteredSale(input: SalePrintInput) {
         ),
         levarMaquininha: toCollect.some(
           (payment) =>
-            payment.method === "CREDIT_CARD" || payment.method === "DEBIT_CARD",
+            payment.method === "CREDIT_CARD" ||
+            payment.method === "DEBIT_CARD" ||
+            payment.method === "PIX",
         ),
       },
     });

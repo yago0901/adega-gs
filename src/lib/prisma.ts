@@ -27,6 +27,8 @@ function getPrismaClient() {
     typeof (cached as { productSurchargeGroup?: unknown })
       .productSurchargeGroup !== "undefined" &&
     typeof (cached as { googleDriveBackup?: unknown }).googleDriveBackup !==
+      "undefined" &&
+    typeof (cached as { deliveryDraft?: unknown }).deliveryDraft !==
       "undefined"
   ) {
     return cached;

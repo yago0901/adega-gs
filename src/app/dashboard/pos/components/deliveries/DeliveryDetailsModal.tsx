@@ -1,4 +1,9 @@
 
+"use client";
+
+import { useState } from "react";
+import { printRegisteredSale } from "@/lib/print-sale";
+import { pushPosToast } from "../../pos-toast";
 import type { DeliveryOrder } from "./DeliveriesTab";
 
 type DeliveryDetailsModalProps = {
@@ -25,6 +30,61 @@ export function DeliveryDetailsModal({
   delivery,
   onClose,
 }: DeliveryDetailsModalProps) {
+  const [printing, setPrinting] = useState(false);
+
+  async function handlePrint() {
+    setPrinting(true);
+    try {
+      const printAddress =
+        delivery.sale.deliveryStreet || delivery.sale.deliveryNumber
+          ? {
+              street: delivery.sale.deliveryStreet ?? "",
+              number: delivery.sale.deliveryNumber ?? "",
+              complement: delivery.sale.deliveryComplement,
+              neighborhood: delivery.sale.deliveryNeighborhood ?? "",
+              city: delivery.sale.deliveryCity ?? "",
+              state: delivery.sale.deliveryState ?? "",
+              zipCode: delivery.sale.deliveryZipCode,
+              reference: delivery.sale.deliveryReference,
+            }
+          : null;
+
+      await printRegisteredSale({
+        saleId: delivery.sale.id,
+        createdAt: delivery.createdAt,
+        customerName: delivery.sale.customer?.name ?? "Consumidor",
+        customerPhone: delivery.sale.customer?.phone ?? null,
+        items: delivery.sale.items.map((item) => ({
+          name: item.productName,
+          qty: Number(item.quantity),
+          unitPrice: Number(item.unitPrice),
+        })),
+        total: Number(delivery.sale.total),
+        deliveryPayments: delivery.payments.map((payment) => ({
+          type: payment.type,
+          method: payment.method,
+          amount: Number(payment.amount),
+        })),
+        cashReceived: Number(delivery.predictedCashReceived),
+        changeAmount: Number(delivery.predictedChangeAmount),
+        deliveryFee: Number(delivery.sale.deliveryFee),
+        address: printAddress,
+        motoboyName: delivery.motoboy?.name ?? null,
+        isDelivery: true,
+      });
+
+      pushPosToast("Comprovante enviado para a impressora!", "success");
+    } catch (error) {
+      pushPosToast(
+        error instanceof Error
+          ? `Falha ao imprimir: ${error.message}`
+          : "Não foi possível enviar para a impressora.",
+        "error",
+      );
+    } finally {
+      setPrinting(false);
+    }
+  }
   const needsCardMachine = delivery.payments.some(
     (payment) =>
       payment.type === "TO_COLLECT" &&
@@ -66,13 +126,23 @@ export function DeliveryDetailsModal({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg px-3 py-2 text-sm font-medium text-gray-500 hover:bg-gray-100"
-          >
-            Fechar
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={printing}
+              onClick={handlePrint}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {printing ? "Imprimindo..." : "Imprimir"}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg px-3 py-2 text-sm font-medium text-gray-500 hover:bg-gray-100"
+            >
+              Fechar
+            </button>
+          </div>
         </div>
 
         <div className="space-y-6 p-6">
