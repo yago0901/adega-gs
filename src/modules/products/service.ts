@@ -848,6 +848,35 @@ export async function createCategory(formData: FormData) {
   });
 }
 
+export async function updateCategory(categoryId: string, rawName: string) {
+  const name = rawName.trim();
+
+  if (!categoryId) {
+    throw new Error("Categoria inválida.");
+  }
+
+  if (name.length < 2) {
+    throw new Error("Informe um nome válido para a categoria.");
+  }
+
+  const existing = await prisma.category.findFirst({
+    where: {
+      id: { not: categoryId },
+      name: { equals: name, mode: "insensitive" },
+    },
+    select: { id: true },
+  });
+
+  if (existing) {
+    throw new Error("Já existe outra categoria com esse nome.");
+  }
+
+  await prisma.category.update({
+    where: { id: categoryId },
+    data: { name },
+  });
+}
+
 
 export async function deleteCategory(
   categoryId: string,
@@ -976,12 +1005,12 @@ export async function createProduct(formData: FormData, userId: string) {
       );
     }
 
-    const comboIds = getRepeatedTexts(
+    const rawComboIds = getRepeatedTexts(
       formData,
       "comboProductId",
     );
 
-    const comboQuantities = getRepeatedTexts(
+    const rawComboQuantities = getRepeatedTexts(
       formData,
       "comboQuantity",
     );
@@ -990,17 +1019,22 @@ export async function createProduct(formData: FormData, userId: string) {
       ? parseComboChoiceGroups(formData)
       : [];
 
+    if (isCombo && rawComboIds.length !== rawComboQuantities.length) {
+      throw new Error("Adicione pelo menos um produto ao combo.");
+    }
+
+    const filledComboRows = isCombo
+      ? rawComboIds
+          .map((componentProductId, index) => ({
+            componentProductId,
+            rawQuantity: rawComboQuantities[index],
+          }))
+          .filter((row) => row.componentProductId.length > 0)
+      : [];
+
+    const comboIds = filledComboRows.map((row) => row.componentProductId);
+
     if (isCombo) {
-      if (!comboChoiceGroups.some((group) => group.kind === "PRICE_VARIANT")) {
-        throw new Error(
-          "Adicione pelo menos uma escolha que defina o preço do combo.",
-        );
-      }
-
-      if (comboIds.length !== comboQuantities.length) {
-        throw new Error("Adicione pelo menos um produto ao combo.");
-      }
-
       if (comboIds.length === 0 && comboChoiceGroups.length === 0) {
         throw new Error(
           "Adicione pelo menos um produto fixo ou uma escolha ao combo.",
@@ -1015,13 +1049,13 @@ export async function createProduct(formData: FormData, userId: string) {
     }
 
     const comboItems = isCombo
-      ? comboIds.map((componentProductId, index) => ({
-        componentProductId,
-        quantity: parseRepeatedNumber(
-          comboQuantities[index],
-          "produto do combo",
-        ),
-      }))
+      ? filledComboRows.map((row) => ({
+          componentProductId: row.componentProductId,
+          quantity: parseRepeatedNumber(
+            row.rawQuantity,
+            "produto do combo",
+          ),
+        }))
       : [];
 
     await prisma.$transaction(async (tx) => {
@@ -1930,27 +1964,30 @@ export async function updateProduct(
     }
 
     if (type === "COMBO") {
-      const comboIds = getRepeatedTexts(
+      const rawComboIds = getRepeatedTexts(
         formData,
         "comboProductId",
       );
 
-      const comboQuantities = getRepeatedTexts(
+      const rawComboQuantities = getRepeatedTexts(
         formData,
         "comboQuantity",
       );
 
-      const comboChoiceGroups = parseComboChoiceGroups(formData);
-
-      if (!comboChoiceGroups.some((group) => group.kind === "PRICE_VARIANT")) {
-        throw new Error(
-          "Adicione pelo menos uma escolha que defina o preço do combo.",
-        );
-      }
-
-      if (comboIds.length !== comboQuantities.length) {
+      if (rawComboIds.length !== rawComboQuantities.length) {
         throw new Error("Adicione pelo menos um produto ao combo.");
       }
+
+      const filledComboRows = rawComboIds
+        .map((componentProductId, index) => ({
+          componentProductId,
+          rawQuantity: rawComboQuantities[index],
+        }))
+        .filter((row) => row.componentProductId.length > 0);
+
+      const comboIds = filledComboRows.map((row) => row.componentProductId);
+
+      const comboChoiceGroups = parseComboChoiceGroups(formData);
 
       if (comboIds.length === 0 && comboChoiceGroups.length === 0) {
         throw new Error(
@@ -1964,10 +2001,10 @@ export async function updateProduct(
         );
       }
 
-      const comboItems = comboIds.map((componentProductId, index) => ({
-        componentProductId,
+      const comboItems = filledComboRows.map((row) => ({
+        componentProductId: row.componentProductId,
         quantity: parseRepeatedNumber(
-          comboQuantities[index],
+          row.rawQuantity,
           "produto do combo",
         ),
       }));

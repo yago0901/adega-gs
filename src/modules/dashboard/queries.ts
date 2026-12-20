@@ -1,6 +1,7 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
+import { getBusinessDayRange, getCurrentBusinessDate } from "@/lib/business-day";
 import { prisma } from "@/lib/prisma";
 import {
   buildPaginatedResult,
@@ -34,10 +35,7 @@ export async function getDashboardCurrentUser(
 }
 
 function startOfTodaySaoPaulo() {
-  const today = new Date().toLocaleDateString("en-CA", {
-    timeZone: "America/Sao_Paulo",
-  });
-  return new Date(`${today}T00:00:00-03:00`);
+  return getBusinessDayRange(getCurrentBusinessDate()).start;
 }
 
 type StockSummaryItem = {
@@ -102,9 +100,42 @@ async function loadStockSummaries(): Promise<StockSummaryItem[]> {
   });
 }
 
+export type DashboardTopProduct = {
+  productId: string;
+  name: string;
+  quantity: number;
+  revenue: number;
+};
+
+export type DashboardPeakHoursHeatmap = {
+  days: string[];
+  hours: number[];
+  cells: Array<{
+    dayIndex: number;
+    hour: number;
+    count: number;
+    revenue: number;
+  }>;
+  maxCount: number;
+  peakLabel: string | null;
+};
+
 export type DashboardSummary = {
   salesTodayCount: number;
   salesTodayRevenue: number;
+  averageTicket: number;
+  fiadoTotal: number;
+  avistaTotal: number;
+  fiadoPercent: number;
+  avistaPercent: number;
+  deliverySalesCount: number;
+  deliverySalesRevenue: number;
+  counterSalesCount: number;
+  counterSalesRevenue: number;
+  deliveryPercent: number;
+  counterPercent: number;
+  topProducts: DashboardTopProduct[];
+  peakHoursHeatmap: DashboardPeakHoursHeatmap;
   pendingDeliveries: number;
   openCashRegisterCount: number;
   customersWithDebt: number;
@@ -115,11 +146,49 @@ export type DashboardSummary = {
   inventoryCost: number;
 };
 
+const HEATMAP_DAYS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+const HEATMAP_HOURS = [
+  11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5,
+];
+
+function getSaoPauloWeekdayAndHour(date: Date): { dayIndex: number; hour: number } {
+  const hourStr = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Sao_Paulo",
+    hour: "2-digit",
+    hour12: false,
+  }).format(date);
+  const hour = Number(hourStr) % 24;
+
+  // Se for madrugada (00h–05h), pertence ao expediente do dia anterior.
+  const shifted = hour < 6 ? new Date(date.getTime() - 6 * 60 * 60 * 1000) : date;
+  const weekdayShort = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Sao_Paulo",
+    weekday: "short",
+  }).format(shifted);
+
+  const map: Record<string, number> = {
+    Mon: 0,
+    Tue: 1,
+    Wed: 2,
+    Thu: 3,
+    Fri: 4,
+    Sat: 5,
+    Sun: 6,
+  };
+
+  return { dayIndex: map[weekdayShort] ?? 0, hour };
+}
+
 export async function getDashboardSummary(): Promise<DashboardSummary> {
   const startOfDay = startOfTodaySaoPaulo();
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
   const [
     salesAgg,
+    deliveryBreakdown,
+    fiadoAgg,
+    topItemsRaw,
+    heatmapSales,
     pendingDeliveries,
     openCash,
     draftProducts,
@@ -134,6 +203,51 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
       },
       _count: { _all: true },
       _sum: { total: true },
+    }),
+    prisma.sale.aggregate({
+      where: {
+        status: "COMPLETED",
+        createdAt: { gte: startOfDay },
+        delivery: { isNot: null },
+      },
+      _count: { _all: true },
+      _sum: { total: true },
+    }),
+    prisma.customerAccountMovement.aggregate({
+      where: {
+        type: "DEBIT",
+        reversedBy: null,
+        sale: {
+          status: "COMPLETED",
+          createdAt: { gte: startOfDay },
+        },
+      },
+      _sum: { amount: true },
+    }),
+    prisma.saleItem.groupBy({
+      by: ["productId", "productName"],
+      where: {
+        sale: {
+          status: "COMPLETED",
+          createdAt: { gte: startOfDay },
+        },
+      },
+      _sum: { quantity: true, total: true },
+      orderBy: [
+        { _sum: { quantity: "desc" } },
+        { _sum: { total: "desc" } },
+      ],
+      take: 10,
+    }),
+    prisma.sale.findMany({
+      where: {
+        status: "COMPLETED",
+        createdAt: { gte: thirtyDaysAgo },
+      },
+      select: {
+        createdAt: true,
+        total: true,
+      },
     }),
     prisma.delivery.count({
       where: {
@@ -199,9 +313,99 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
     })
     .filter((debt) => debt > 0);
 
+  const salesTodayCount = salesAgg._count._all;
+  const salesTodayRevenue = Number(salesAgg._sum.total ?? 0);
+  const averageTicket =
+    salesTodayCount > 0 ? salesTodayRevenue / salesTodayCount : 0;
+
+  const fiadoTotal = Math.min(
+    salesTodayRevenue,
+    Number(fiadoAgg._sum.amount ?? 0),
+  );
+  const avistaTotal = Math.max(0, salesTodayRevenue - fiadoTotal);
+  const fiadoPercent =
+    salesTodayRevenue > 0 ? (fiadoTotal / salesTodayRevenue) * 100 : 0;
+  const avistaPercent =
+    salesTodayRevenue > 0 ? (avistaTotal / salesTodayRevenue) * 100 : 0;
+
+  const deliverySalesCount = deliveryBreakdown._count._all;
+  const deliverySalesRevenue = Number(deliveryBreakdown._sum.total ?? 0);
+  const counterSalesCount = Math.max(0, salesTodayCount - deliverySalesCount);
+  const counterSalesRevenue = Math.max(
+    0,
+    salesTodayRevenue - deliverySalesRevenue,
+  );
+  const deliveryPercent =
+    salesTodayCount > 0 ? (deliverySalesCount / salesTodayCount) * 100 : 0;
+  const counterPercent =
+    salesTodayCount > 0 ? (counterSalesCount / salesTodayCount) * 100 : 0;
+
+  const topProducts: DashboardTopProduct[] = topItemsRaw.map((item) => ({
+    productId: item.productId,
+    name: item.productName,
+    quantity: Number(item._sum.quantity ?? 0),
+    revenue: Number(item._sum.total ?? 0),
+  }));
+
+  const cellMap = new Map<string, { count: number; revenue: number }>();
+  for (const sale of heatmapSales) {
+    const { dayIndex, hour } = getSaoPauloWeekdayAndHour(sale.createdAt);
+    const key = `${dayIndex}:${hour}`;
+    const current = cellMap.get(key) ?? { count: 0, revenue: 0 };
+    current.count += 1;
+    current.revenue += Number(sale.total);
+    cellMap.set(key, current);
+  }
+
+  let maxCount = 0;
+  let peakCell: { dayIndex: number; hour: number; count: number } | null = null;
+  const cells: DashboardPeakHoursHeatmap["cells"] = [];
+
+  for (let dayIndex = 0; dayIndex < HEATMAP_DAYS.length; dayIndex++) {
+    for (const hour of HEATMAP_HOURS) {
+      const data = cellMap.get(`${dayIndex}:${hour}`) ?? {
+        count: 0,
+        revenue: 0,
+      };
+      if (data.count > maxCount) {
+        maxCount = data.count;
+        peakCell = { dayIndex, hour, count: data.count };
+      }
+      cells.push({
+        dayIndex,
+        hour,
+        count: data.count,
+        revenue: data.revenue,
+      });
+    }
+  }
+
+  const peakLabel = peakCell
+    ? `${HEATMAP_DAYS[peakCell.dayIndex]} às ${String(peakCell.hour).padStart(2, "0")}h (${peakCell.count} ${peakCell.count === 1 ? "venda" : "vendas"})`
+    : null;
+
   return {
-    salesTodayCount: salesAgg._count._all,
-    salesTodayRevenue: Number(salesAgg._sum.total ?? 0),
+    salesTodayCount,
+    salesTodayRevenue,
+    averageTicket,
+    fiadoTotal,
+    avistaTotal,
+    fiadoPercent,
+    avistaPercent,
+    deliverySalesCount,
+    deliverySalesRevenue,
+    counterSalesCount,
+    counterSalesRevenue,
+    deliveryPercent,
+    counterPercent,
+    topProducts,
+    peakHoursHeatmap: {
+      days: HEATMAP_DAYS,
+      hours: HEATMAP_HOURS,
+      cells,
+      maxCount,
+      peakLabel,
+    },
     pendingDeliveries,
     openCashRegisterCount: openCash,
     customersWithDebt: customersWithDebt.length,

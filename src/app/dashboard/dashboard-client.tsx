@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import SignOutButton from "./sign-out-button";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -74,7 +75,7 @@ function MetricCard({
 
   const content = (
     <div
-      className={`rounded-2xl border bg-white p-4 shadow-sm transition ${tones[tone]}`}
+      className={`flex h-full flex-col justify-between rounded-2xl border bg-white p-5 shadow-sm transition ${tones[tone]}`}
     >
       <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
         {label}
@@ -89,7 +90,7 @@ function MetricCard({
   if (!href) return content;
 
   return (
-    <Link href={href} className="block">
+    <Link href={href} className="block h-full">
       {content}
     </Link>
   );
@@ -449,8 +450,10 @@ export function DashboardClient({
   initialLowStock,
   initialDeliveries,
   initialSales,
-  menu,
 }: DashboardClientProps) {
+  const [alertModal, setAlertModal] = useState<
+    "LOW_STOCK" | "DELIVERIES" | null
+  >(null);
   const canPos = hasModule(modules, "POS", isAdmin);
   const canStock = hasModule(modules, "STOCK", isAdmin);
   const canProducts = hasModule(modules, "PRODUCTS", isAdmin);
@@ -528,6 +531,62 @@ export function DashboardClient({
         </div>
 
         <div className="flex items-center gap-2">
+          {(isAdmin || canStock) && (
+            <button
+              type="button"
+              onClick={() => setAlertModal("LOW_STOCK")}
+              title={`Estoque baixo (${summary.lowStockCount})`}
+              aria-label={`Estoque baixo (${summary.lowStockCount})`}
+              className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:border-red-300 hover:bg-red-50 hover:text-red-700"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                className="h-5 w-5"
+              >
+                <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+                <path d="m3.3 7 8.7 5 8.7-5" />
+                <path d="M12 22V12" />
+              </svg>
+              {summary.lowStockCount > 0 && (
+                <span className="absolute -bottom-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white shadow">
+                  {summary.lowStockCount}
+                </span>
+              )}
+            </button>
+          )}
+
+          {(isAdmin || canPos) && (
+            <button
+              type="button"
+              onClick={() => setAlertModal("DELIVERIES")}
+              title={`Entregas abertas (${summary.pendingDeliveries})`}
+              aria-label={`Entregas abertas (${summary.pendingDeliveries})`}
+              className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                className="h-5 w-5"
+              >
+                <path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2" />
+                <path d="M15 18H9" />
+                <path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14" />
+                <circle cx="17" cy="18" r="2" />
+                <circle cx="7" cy="18" r="2" />
+              </svg>
+              {summary.pendingDeliveries > 0 && (
+                <span className="absolute -bottom-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white shadow">
+                  {summary.pendingDeliveries}
+                </span>
+              )}
+            </button>
+          )}
+
           {shortcuts.map((item) => (
             <ShortcutButton
               key={item.href + item.title}
@@ -541,136 +600,264 @@ export function DashboardClient({
         </div>
       </header>
 
-      {showOps ? (
-        <section>
-          <div className="mb-4 flex items-end justify-between gap-3">
-            <div>
-              <h3 className="text-lg font-semibold text-slate-900">
-                Indicadores
-              </h3>
-              <p className="text-sm text-slate-500">
-                Números do dia e alertas principais.
-              </p>
-            </div>
-            {(isAdmin || canFinance) && (
-              <p className="text-sm text-slate-500">
-                Estoque estimado:{" "}
-                <span className="font-semibold text-slate-800">
-                  {currency.format(summary.inventoryCost)}
-                </span>
-              </p>
-            )}
+      {(isAdmin || canPos || canHistory || canFinance) && (
+        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <MetricCard
+            label="Vendas da noite"
+            value={currency.format(summary.salesTodayRevenue)}
+            hint={`${summary.salesTodayCount} venda(s) no expediente`}
+            href={canHistory ? "/dashboard/history" : undefined}
+            tone="ok"
+          />
+
+          <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+              Ticket médio da noite
+            </p>
+            <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
+              {currency.format(summary.averageTicket)}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Média por venda ({summary.salesTodayCount}{" "}
+              {summary.salesTodayCount === 1 ? "venda" : "vendas"})
+            </p>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
-            {(isAdmin || canPos || canHistory || canFinance) && (
-              <MetricCard
-                label="Faturamento hoje"
-                value={currency.format(summary.salesTodayRevenue)}
-                hint={`${summary.salesTodayCount} venda(s)`}
-                href={canHistory ? "/dashboard/history" : undefined}
-                tone="ok"
+          <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                À vista vs. Fiado
+              </p>
+              <span className="text-xs font-semibold text-slate-700">
+                {summary.avistaPercent.toFixed(0)}% /{" "}
+                {summary.fiadoPercent.toFixed(0)}%
+              </span>
+            </div>
+            <div className="mt-3 flex h-3 overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="bg-emerald-500"
+                style={{ width: `${summary.avistaPercent}%` }}
               />
-            )}
+              <div
+                className="bg-amber-500"
+                style={{ width: `${summary.fiadoPercent}%` }}
+              />
+            </div>
+            <div className="mt-3 flex justify-between gap-2 text-xs text-slate-600">
+              <span>
+                <span className="mr-1 inline-block h-2 w-2 rounded-full bg-emerald-500" />
+                À vista: <strong>{currency.format(summary.avistaTotal)}</strong>
+              </span>
+              <span>
+                <span className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-500" />
+                Fiado: <strong>{currency.format(summary.fiadoTotal)}</strong>
+              </span>
+            </div>
+          </div>
 
-            {(isAdmin || canPos) && (
-              <MetricCard
-                label="Entregas abertas"
-                value={String(summary.pendingDeliveries)}
-                hint="Pendentes ou em rota"
-                href="/dashboard/pos"
-                tone={summary.pendingDeliveries > 0 ? "warn" : "default"}
+          <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                Entrega vs. Balcão
+              </p>
+              <span className="text-xs font-semibold text-slate-700">
+                {summary.deliveryPercent.toFixed(0)}% /{" "}
+                {summary.counterPercent.toFixed(0)}%
+              </span>
+            </div>
+            <div className="mt-3 flex h-3 overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="bg-blue-500"
+                style={{ width: `${summary.deliveryPercent}%` }}
               />
-            )}
-
-            {(isAdmin || canStock) && (
-              <MetricCard
-                label="Estoque baixo"
-                value={String(summary.lowStockCount)}
-                hint="No mínimo ou abaixo"
-                href="/dashboard/stock"
-                tone={summary.lowStockCount > 0 ? "danger" : "default"}
+              <div
+                className="bg-slate-600"
+                style={{ width: `${summary.counterPercent}%` }}
               />
-            )}
-
-            {(isAdmin || canFiados) && (
-              <MetricCard
-                label="Fiado em aberto"
-                value={currency.format(summary.openDebtTotal)}
-                hint={`${summary.customersWithDebt} cliente(s)`}
-                href="/dashboard/fiados"
-                tone={summary.openDebtTotal > 0 ? "warn" : "default"}
-              />
-            )}
-
-            {(isAdmin || canProducts) && (
-              <MetricCard
-                label="Catálogo"
-                value={String(summary.catalogProducts)}
-                hint="produtos no pdv"
-                href="/dashboard/products"
-              />
-            )}
-
-            {(isAdmin || canProducts) && (
-              <MetricCard
-                label="Rascunhos"
-                value={String(summary.draftProducts)}
-                hint="Aguardando aprovação"
-                href="/dashboard/products"
-                tone={summary.draftProducts > 0 ? "warn" : "default"}
-              />
-            )}
+            </div>
+            <div className="mt-3 flex justify-between gap-2 text-xs text-slate-600">
+              <span>
+                <span className="mr-1 inline-block h-2 w-2 rounded-full bg-blue-500" />
+                Entrega: <strong>{summary.deliverySalesCount}</strong> (
+                {currency.format(summary.deliverySalesRevenue)})
+              </span>
+              <span>
+                <span className="mr-1 inline-block h-2 w-2 rounded-full bg-slate-600" />
+                Balcão: <strong>{summary.counterSalesCount}</strong> (
+                {currency.format(summary.counterSalesRevenue)})
+              </span>
+            </div>
           </div>
         </section>
-      ) : null}
+      )}
 
-      <section className="grid gap-6 xl:grid-cols-2">
-        {(isAdmin || canStock) && <LowStockPanel initial={initialLowStock} />}
-        {(isAdmin || canPos) && <DeliveriesPanel initial={initialDeliveries} />}
-        {(isAdmin || canHistory || canFinance) && (
-          <div
-            className={
-              (isAdmin || canStock) && (isAdmin || canPos)
-                ? "xl:col-span-2"
-                : undefined
-            }
-          >
-            <SalesPanel initial={initialSales} />
+      {(isAdmin || canPos || canHistory || canFinance) && (
+        <section className="grid gap-6 xl:grid-cols-[minmax(300px,2fr)_3fr]">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-semibold text-slate-900">
+                  Top 10 produtos da noite
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Mais vendidos no expediente atual
+                </p>
+              </div>
+            </div>
+
+            {summary.topProducts.length === 0 ? (
+              <p className="mt-6 text-center text-sm text-slate-500">
+                Nenhuma venda concluída neste expediente.
+              </p>
+            ) : (
+              <ol className="mt-4 divide-y divide-slate-100">
+                {summary.topProducts.map((product, index) => (
+                  <li
+                    key={`${product.productId}-${index}`}
+                    className="flex items-center justify-between gap-3 py-2 text-sm"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-600">
+                        {index + 1}
+                      </span>
+                      <span className="truncate font-medium text-slate-800">
+                        {product.name}
+                      </span>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <span className="font-semibold text-slate-900">
+                        {product.quantity} un
+                      </span>
+                      <span className="ml-2 text-xs text-slate-500">
+                        {currency.format(product.revenue)}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
           </div>
-        )}
-      </section>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="font-semibold text-slate-900">Módulos</h3>
-        <p className="mt-1 text-sm text-slate-500">
-          Acesso rápido às áreas liberadas para você.
-        </p>
-
-        <div className="mt-4 grid gap-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
-          {menu
-            .filter((item) => item.href !== "/dashboard")
-            .map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-3 text-sm font-medium text-slate-700 transition hover:border-emerald-400 hover:bg-emerald-50"
-              >
-                <span className="w-5 text-center text-base leading-none">
-                  {item.icon}
+          <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="font-semibold text-slate-900">
+                  Horários de pico
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Volume de vendas por dia e horário nos últimos 30 dias (para
+                  dimensionar equipe)
+                </p>
+              </div>
+              {summary.peakHoursHeatmap.peakLabel && (
+                <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+                  Pico: {summary.peakHoursHeatmap.peakLabel}
                 </span>
-                {item.label}
-              </Link>
-            ))}
-          <Link
-            href="/dashboard/settings"
-            className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-3 text-sm font-medium text-slate-700 transition hover:border-emerald-400 hover:bg-emerald-50"
+              )}
+            </div>
+
+            <div className="mt-5 flex flex-1 flex-col justify-between overflow-x-auto pb-1">
+              <div className="min-w-[540px] flex-1 flex flex-col justify-between gap-2">
+                <div className="grid grid-cols-[2.25rem_repeat(19,minmax(0,1fr))] items-center gap-1.5">
+                  <div />
+                  {summary.peakHoursHeatmap.hours.map((hour) => (
+                    <div
+                      key={hour}
+                      className="text-center text-xs font-medium text-slate-400"
+                    >
+                      {String(hour).padStart(2, "0")}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-1 flex-col justify-between gap-1.5">
+                  {summary.peakHoursHeatmap.days.map((dayLabel, dayIndex) => (
+                    <div
+                      key={dayLabel}
+                      className="grid flex-1 grid-cols-[2.25rem_repeat(19,minmax(0,1fr))] items-center gap-1.5"
+                    >
+                      <span className="text-xs font-medium text-slate-500">
+                        {dayLabel}
+                      </span>
+                      {summary.peakHoursHeatmap.hours.map((hour) => {
+                        const cell = summary.peakHoursHeatmap.cells.find(
+                          (item) =>
+                            item.dayIndex === dayIndex && item.hour === hour,
+                        );
+                        const count = cell?.count ?? 0;
+                        const revenue = cell?.revenue ?? 0;
+                        const ratio =
+                          summary.peakHoursHeatmap.maxCount > 0
+                            ? count / summary.peakHoursHeatmap.maxCount
+                            : 0;
+                        const colorClass =
+                          count === 0
+                            ? "bg-slate-100"
+                            : ratio <= 0.25
+                              ? "bg-emerald-200"
+                              : ratio <= 0.5
+                                ? "bg-emerald-400"
+                                : ratio <= 0.75
+                                  ? "bg-emerald-600"
+                                  : "bg-emerald-800";
+
+                        return (
+                          <div
+                            key={`${dayIndex}-${hour}`}
+                            title={`${dayLabel} · ${String(hour).padStart(2, "0")}h: ${count} ${count === 1 ? "venda" : "vendas"} (${currency.format(revenue)})`}
+                            className={`h-full min-h-7 w-full rounded-md transition hover:ring-2 hover:ring-slate-400 ${colorClass}`}
+                          />
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-2 flex items-center justify-end gap-1.5 text-xs text-slate-500">
+                  <span>Menos</span>
+                  <span className="h-4 w-4 rounded-[4px] bg-slate-100" />
+                  <span className="h-4 w-4 rounded-[4px] bg-emerald-200" />
+                  <span className="h-4 w-4 rounded-[4px] bg-emerald-400" />
+                  <span className="h-4 w-4 rounded-[4px] bg-emerald-600" />
+                  <span className="h-4 w-4 rounded-[4px] bg-emerald-800" />
+                  <span>Mais</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {(isAdmin || canHistory || canFinance) && (
+        <SalesPanel initial={initialSales} />
+      )}
+
+      {alertModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setAlertModal(null)}
+        >
+          <div
+            className="max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-slate-50 p-4 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
           >
-            <span className="w-5 text-center text-base leading-none">⚙</span>
-            Preferências
-          </Link>
+            <div className="mb-3 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setAlertModal(null)}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-sm font-semibold text-slate-600 hover:bg-slate-100"
+              >
+                Fechar ×
+              </button>
+            </div>
+            {alertModal === "LOW_STOCK" ? (
+              <LowStockPanel initial={initialLowStock} />
+            ) : (
+              <DeliveriesPanel initial={initialDeliveries} />
+            )}
+          </div>
         </div>
-      </section>
+      )}
     </div>
   );
 }

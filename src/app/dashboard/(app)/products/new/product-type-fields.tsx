@@ -297,7 +297,7 @@ function buildInitialCompositionGroups(
 
 function buildInitialComboRows(items?: ComboItemInitial[]): ComboRowState[] {
   if (!items || items.length === 0) {
-    return [{ id: 0, componentProductId: "", quantity: "1" }];
+    return [];
   }
 
   return items.map((item, index) => ({

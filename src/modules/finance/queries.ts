@@ -1,6 +1,11 @@
 import "server-only";
 
 import type { PaymentMethod } from "@/generated/prisma/client";
+import {
+  getBusinessDayRange,
+  getCurrentBusinessDate,
+  type BusinessDayRange,
+} from "@/lib/business-day";
 import { prisma } from "@/lib/prisma";
 import {
   calcFeeAmount,
@@ -15,14 +20,6 @@ const PAYMENT_METHODS: PaymentMethod[] = [
   "CREDIT_CARD",
   "DEBIT_CARD",
 ];
-
-function getSaoPauloDayStart(): Date {
-  const today = new Date().toLocaleDateString("en-CA", {
-    timeZone: "America/Sao_Paulo",
-  });
-
-  return new Date(`${today}T00:00:00-03:00`);
-}
 
 type MovementGroupRow = {
   type: string;
@@ -56,6 +53,8 @@ export type FinancePaymentBreakdownRow = {
 };
 
 export type FinanceOverview = {
+  period: BusinessDayRange;
+  currentBusinessDate: string;
   completedSalesTotal: number;
   completedSalesCount: number;
   fiadoReceiptsTotal: number;
@@ -67,8 +66,14 @@ export type FinanceOverview = {
   netReceivedTotal: number;
 };
 
-export async function getFinanceOverview(): Promise<FinanceOverview> {
-  const startOfDay = getSaoPauloDayStart();
+export async function getFinanceOverview(input?: {
+  startDate?: string;
+  endDate?: string;
+}): Promise<FinanceOverview> {
+  const now = new Date();
+  const currentBusinessDate = getCurrentBusinessDate(now);
+  const period = getBusinessDayRange(input?.startDate, input?.endDate, now);
+  const dateFilter = { gte: period.start, lt: period.end };
 
   const [
     salesAgg,
@@ -84,7 +89,7 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
     prisma.sale.aggregate({
       where: {
         status: "COMPLETED",
-        createdAt: { gte: startOfDay },
+        createdAt: dateFilter,
       },
       _sum: { total: true },
     }),
@@ -92,7 +97,7 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
     prisma.sale.count({
       where: {
         status: "COMPLETED",
-        createdAt: { gte: startOfDay },
+        createdAt: dateFilter,
       },
     }),
 
@@ -100,7 +105,7 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
       where: {
         type: "CREDIT",
         deliveryCreditForId: null,
-        createdAt: { gte: startOfDay },
+        createdAt: dateFilter,
       },
       _sum: { amount: true },
     }),
@@ -109,7 +114,7 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
       where: {
         type: "CREDIT",
         deliveryCreditForId: null,
-        createdAt: { gte: startOfDay },
+        createdAt: dateFilter,
       },
     }),
 
@@ -123,7 +128,7 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
       where: {
         sale: {
           status: "COMPLETED",
-          createdAt: { gte: startOfDay },
+          createdAt: dateFilter,
         },
       },
       _sum: { amount: true },
@@ -135,7 +140,7 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
         movement: {
           type: "CREDIT",
           deliveryCreditForId: null,
-          createdAt: { gte: startOfDay },
+          createdAt: dateFilter,
         },
       },
       _sum: { amount: true },
@@ -143,7 +148,7 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
 
     prisma.cashMovement.groupBy({
       by: ["type"],
-      where: { createdAt: { gte: startOfDay } },
+      where: { createdAt: dateFilter },
       _sum: { amount: true },
     }),
 
@@ -152,7 +157,7 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
 
   let cashMovements: FinanceCashMovementSummary;
 
-  if (openRegisters.length > 0) {
+  if (period.isCurrentBusinessDay && openRegisters.length > 0) {
     const registerMovements = await prisma.cashMovement.groupBy({
       by: ["type"],
       where: {
@@ -213,6 +218,8 @@ export async function getFinanceOverview(): Promise<FinanceOverview> {
     Math.round((grossReceivedTotal - feesTotal) * 100) / 100;
 
   return {
+    period,
+    currentBusinessDate,
     completedSalesTotal: Number(salesAgg._sum.total ?? 0),
     completedSalesCount: salesCount,
     fiadoReceiptsTotal: Number(fiadoAgg._sum.amount ?? 0),

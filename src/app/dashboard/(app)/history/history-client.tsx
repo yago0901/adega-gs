@@ -79,6 +79,17 @@ function paymentLabel(sale: HistorySaleItem) {
   return labels.length > 0 ? labels.join(", ") : "Não informado";
 }
 
+function paymentDetailsLabel(sale: HistorySaleItem) {
+  const labels = getSalePayments(sale).map(
+    (item) =>
+      `${paymentLabels[item.paymentMethod] ?? item.paymentMethod} (${currency.format(item.amount)})`,
+  );
+  if (sale.accountAmount > 0) {
+    labels.push(`Fiado (${currency.format(sale.accountAmount)})`);
+  }
+  return labels.length > 0 ? labels.join(", ") : "Não informado";
+}
+
 export function HistoryClient({
   initialSales,
   initialCredits,
@@ -786,7 +797,7 @@ export function HistoryClient({
                 <strong>Status:</strong> {selectedSale.status}
               </p>
               <p>
-                <strong>Pagamento:</strong> {paymentLabel(selectedSale)}
+                <strong>Pagamento:</strong> {paymentDetailsLabel(selectedSale)}
               </p>
               {selectedSale.delivery && (
                 <div className="rounded-lg border p-3">

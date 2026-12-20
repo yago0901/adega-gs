@@ -14,6 +14,7 @@ import { requireModuleAccess } from "@/lib/permissions";
 import { getFinanceOverview } from "@/modules/finance/queries";
 import { listHistoryCashRegisters } from "@/modules/history/list";
 import { CashRegistersSection } from "./cash-registers-section";
+import { FinancePeriodFilter } from "./finance-period-filter";
 import { PaymentFeesModal } from "./payment-fees-modal";
 
 export const metadata = {
@@ -32,7 +33,14 @@ const paymentLabels: Record<string, string> = {
   DEBIT_CARD: "Débito",
 };
 
-export default function FinancePage() {
+type FinancePageProps = {
+  searchParams: Promise<{
+    startDate?: string;
+    endDate?: string;
+  }>;
+};
+
+export default function FinancePage({ searchParams }: FinancePageProps) {
   return (
     <Suspense
       fallback={
@@ -41,17 +49,22 @@ export default function FinancePage() {
         </div>
       }
     >
-      <FinanceContent />
+      <FinanceContent searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function FinanceContent() {
+async function FinanceContent({ searchParams }: FinancePageProps) {
   await connection();
   await requireModuleAccess("FINANCE");
 
+  const params = await searchParams;
+
   const [data, cashRegisters] = await Promise.all([
-    getFinanceOverview(),
+    getFinanceOverview({
+      startDate: params.startDate,
+      endDate: params.endDate,
+    }),
     listHistoryCashRegisters({ page: 1, pageSize: 10 }),
   ]);
 
@@ -60,7 +73,7 @@ async function FinanceContent() {
       ? (data.cashMovements.openRegisterCount ?? 1) > 1
         ? `${data.cashMovements.openRegisterCount} caixas abertos (sessões atuais)`
         : "Caixa aberto (sessão atual)"
-      : "Totais do dia";
+      : "Totais do período";
 
   return (
     <main className="space-y-5">
@@ -69,7 +82,8 @@ async function FinanceContent() {
             <h1 className="text-2xl font-bold">Financeiro</h1>
 
             <p className="mt-1 text-sm text-slate-500">
-              Resumo do dia, taxas da maquininha e líquido estimado.
+              Expediente: <strong>{data.period.label}</strong> · taxas da
+              maquininha e líquido estimado.
             </p>
           </div>
 
@@ -79,9 +93,21 @@ async function FinanceContent() {
           </div>
         </div>
 
+        <FinancePeriodFilter
+          key={`${data.period.startDate}:${data.period.endDate}:${data.period.isRange}`}
+          startDate={data.period.startDate}
+          endDate={data.period.endDate}
+          isRange={data.period.isRange}
+          currentBusinessDate={data.currentBusinessDate}
+        />
+
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-sm text-slate-500">Vendas concluídas hoje</p>
+            <p className="text-sm text-slate-500">
+              {data.period.isCurrentBusinessDay
+                ? "Vendas concluídas no expediente"
+                : "Vendas concluídas no período"}
+            </p>
             <p className="mt-2 text-2xl font-bold text-emerald-600">
               {currency.format(data.completedSalesTotal)}
             </p>

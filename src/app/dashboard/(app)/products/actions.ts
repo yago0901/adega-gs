@@ -24,6 +24,7 @@ import {
   deactivateProduct as deactivateProductRecord,
   deleteCategory as deleteCategoryRecord,
   reactivateProduct as reactivateProductRecord,
+  updateCategory as updateCategoryRecord,
   updateProduct as updateProductRecord,
 } from "@/modules/products/service";
 import {
@@ -176,6 +177,43 @@ export async function deleteCategory(
   revalidatePath("/dashboard/products");
   revalidatePath("/dashboard/pos");
   revalidatePath("/dashboard");
+}
+
+export async function updateCategory(categoryId: string, name: string) {
+  await requireModuleAccess("PRODUCTS");
+
+  await updateCategoryRecord(categoryId, name);
+
+  revalidatePath("/dashboard/products/new");
+  revalidatePath("/dashboard/products");
+  revalidatePath("/dashboard/pos");
+  revalidatePath("/dashboard");
+}
+
+export async function listCategoriesWithProductsAction() {
+  await requireModuleAccess("PRODUCTS");
+
+  const { prisma } = await import("@/lib/prisma");
+
+  const categories = await prisma.category.findMany({
+    orderBy: { name: "asc" },
+    select: {
+      id: true,
+      name: true,
+      products: {
+        where: { isDraft: false },
+        orderBy: { name: "asc" },
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          active: true,
+        },
+      },
+    },
+  });
+
+  return categories;
 }
 
 export async function createProduct(formData: FormData) {
