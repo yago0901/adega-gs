@@ -52,6 +52,7 @@ import {
   type DeliveryOrder,
 } from "./components/deliveries/DeliveriesTab";
 import { CustomerFormModal } from "@/app/dashboard/(app)/clients/customer-form-modal";
+import InfoPopover from "./components/pdv/info-popover";
 
 type CompositionOption = {
   id: string;
@@ -228,11 +229,11 @@ function ComboChoiceField({
                 chosen.some((selection) => selection.optionId === option.id),
             )
             .map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.name} — +
-              {currency.format(Number(option.priceSurcharge))} —{" "}
-              {option.available} em estoque
-            </option>
+              <option key={option.id} value={option.id}>
+                {option.name} — +
+                {currency.format(Number(option.priceSurcharge))} —{" "}
+                {option.available} em estoque
+              </option>
             ))}
         </select>
       </div>
@@ -409,6 +410,139 @@ function isCompositionIncomplete(item: CartItem) {
   });
 }
 
+function normalizePresetText(value: string) {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function isRedBullTradicionalName(name: string) {
+  const n = normalizePresetText(name);
+  return n.includes("red bull") && n.includes("tradicional");
+}
+
+function buildRedBullTradicionalPreset(product: Product): {
+  selectedAlternatives: Record<string, string>;
+  selections: CartItem["selections"];
+  summary: string;
+} | null {
+  const groups = product.composition?.groups ?? [];
+  if (groups.length === 0) return null;
+
+  const hasRedBullTradicional = groups.some((group) =>
+    (group.alternatives ?? []).some((alt) =>
+      alt.options.some(
+        (opt) =>
+          isRedBullTradicionalName(opt.name) && Number(opt.available) > 0,
+      ),
+    ),
+  );
+
+  if (!hasRedBullTradicional) return null;
+
+  const selectedAlternatives: Record<string, string> = {};
+  const selections: CartItem["selections"] = [];
+  const summaryParts: string[] = [];
+
+  for (const group of groups) {
+    const alternatives = group.alternatives ?? [];
+    if (alternatives.length === 0) continue;
+
+    // 1. Tenta encontrar alternativa com Red Bull Tradicional neste grupo
+    let rbAlt: (typeof alternatives)[number] | undefined;
+    let rbOpt: (typeof alternatives)[number]["options"][number] | undefined;
+
+    for (const alt of alternatives) {
+      const found = alt.options.find(
+        (opt) =>
+          isRedBullTradicionalName(opt.name) && Number(opt.available) > 0,
+      );
+      if (found) {
+        rbAlt = alt;
+        rbOpt = found;
+        break;
+      }
+    }
+
+    if (rbAlt && rbOpt) {
+      const qty = Math.max(
+        1,
+        rbAlt.minQuantity || group.minQuantity || 1,
+      );
+      selectedAlternatives[group.id] = rbAlt.id;
+      selections.push({
+        groupId: group.id,
+        alternativeId: rbAlt.id,
+        optionId: rbOpt.id,
+        quantity: qty,
+      });
+      summaryParts.push(qty > 1 ? `${qty}× ${rbOpt.name}` : rbOpt.name);
+      continue;
+    }
+
+    // 2. Para outros grupos obrigatórios (ex.: Garrafa ou Gelo obrigatório), escolhe a 1ª opção disponível
+    const isExclusive =
+      product.type === "FRACTIONAL" || group.kind === "PRICE_VARIANT";
+
+    if (isExclusive) {
+      if (!group.required && group.kind !== "PRICE_VARIANT") continue;
+      for (const alt of alternatives) {
+        const qty = Math.max(1, alt.minQuantity || group.minQuantity || 1);
+        const opt =
+          alt.options.find(
+            (o) =>
+              Number(o.available) >= qty &&
+              normalizePresetText(o.name).includes("coco"),
+          ) ??
+          alt.options.find((o) => Number(o.available) >= qty) ??
+          alt.options.find((o) => Number(o.available) > 0);
+        if (opt) {
+          selectedAlternatives[group.id] = alt.id;
+          selections.push({
+            groupId: group.id,
+            alternativeId: alt.id,
+            optionId: opt.id,
+            quantity: qty,
+          });
+          summaryParts.push(qty > 1 ? `${qty}× ${opt.name}` : opt.name);
+          break;
+        }
+      }
+    } else {
+      for (const alt of alternatives) {
+        if (!alt.required && alt.minQuantity <= 0) continue;
+        const qty = Math.max(1, alt.minQuantity);
+        const opt =
+          alt.options.find(
+            (o) =>
+              Number(o.available) >= qty &&
+              normalizePresetText(o.name).includes("coco"),
+          ) ??
+          alt.options.find((o) => Number(o.available) >= qty) ??
+          alt.options.find((o) => Number(o.available) > 0);
+        if (opt) {
+          selections.push({
+            groupId: group.id,
+            alternativeId: alt.id,
+            optionId: opt.id,
+            quantity: qty,
+          });
+          summaryParts.push(qty > 1 ? `${qty}× ${opt.name}` : opt.name);
+        }
+      }
+    }
+  }
+
+  if (selections.length === 0) return null;
+
+  return {
+    selectedAlternatives,
+    selections,
+    summary: summaryParts.join(" + "),
+  };
+}
+
 function getCompositionSummary(item: CartItem) {
   const groups = item.product.composition?.groups ?? [];
 
@@ -490,7 +624,7 @@ type CashRegister = {
   openedByName: string;
 };
 
-const subscribeNoop = () => () => {};
+const subscribeNoop = () => () => { };
 
 const cashRegisterOpenedAtFormatter = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
@@ -762,15 +896,15 @@ export default function PosClient({
       }),
     initialData:
       debouncedSearch === "" &&
-      productsPage === 1 &&
-      productsPageSize === initialProductsMeta.pageSize
+        productsPage === 1 &&
+        productsPageSize === initialProductsMeta.pageSize
         ? {
-            items: initialProducts,
-            total: initialProductsMeta.total,
-            page: initialProductsMeta.page,
-            pageSize: initialProductsMeta.pageSize,
-            pageCount: initialProductsMeta.pageCount,
-          }
+          items: initialProducts,
+          total: initialProductsMeta.total,
+          page: initialProductsMeta.page,
+          pageSize: initialProductsMeta.pageSize,
+          pageCount: initialProductsMeta.pageCount,
+        }
         : undefined,
     placeholderData: keepPreviousData,
   });
@@ -825,7 +959,7 @@ export default function PosClient({
         item.selections,
         item.selectedAlternatives,
       ) *
-        item.quantity,
+      item.quantity,
     0,
   );
 
@@ -1235,15 +1369,15 @@ export default function PosClient({
       current.map((item) =>
         item.id === cartItemId
           ? {
-              ...item,
-              selectedAlternatives: {
-                ...item.selectedAlternatives,
-                [groupId]: alternativeId,
-              },
-              selections: item.selections.filter(
-                (selection) => selection.groupId !== groupId,
-              ),
-            }
+            ...item,
+            selectedAlternatives: {
+              ...item.selectedAlternatives,
+              [groupId]: alternativeId,
+            },
+            selections: item.selections.filter(
+              (selection) => selection.groupId !== groupId,
+            ),
+          }
           : item,
       ),
     );
@@ -1324,9 +1458,9 @@ export default function PosClient({
         const cashReceived = (
           saleIsDelivery
             ? saleDeliveryPayments.filter(
-                (payment) =>
-                  payment.type === "TO_COLLECT" && payment.method === "CASH",
-              )
+              (payment) =>
+                payment.type === "TO_COLLECT" && payment.method === "CASH",
+            )
             : salePayments.filter((payment) => payment.paymentMethod === "CASH")
         ).reduce((sum, payment) => sum + Number(payment.amount), 0);
 
@@ -2305,14 +2439,12 @@ export default function PosClient({
                 Frente de caixa
               </h1>
               <p
-                className={`mt-0.5 flex items-center gap-1.5 text-xs font-medium ${
-                  cashRegister ? "text-emerald-600" : "text-slate-500"
-                }`}
+                className={`mt-0.5 flex items-center gap-1.5 text-xs font-medium ${cashRegister ? "text-emerald-600" : "text-slate-500"
+                  }`}
               >
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    cashRegister ? "bg-emerald-500" : "bg-slate-400"
-                  }`}
+                  className={`h-1.5 w-1.5 rounded-full ${cashRegister ? "bg-emerald-500" : "bg-slate-400"
+                    }`}
                   aria-hidden
                 />
                 {cashRegister ? cashRegister.name : "Nenhum caixa selecionado"}
@@ -2333,11 +2465,10 @@ export default function PosClient({
             <button
               type="button"
               onClick={() => setActiveView("SALES")}
-              className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
-                activeView === "SALES"
-                  ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
+              className={`rounded-lg px-4 py-2 text-sm font-medium transition ${activeView === "SALES"
+                ? "bg-white text-slate-900 shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+                }`}
             >
               Vendas <span className="ml-1 text-xs opacity-60">F3</span>
             </button>
@@ -2345,11 +2476,10 @@ export default function PosClient({
             <button
               type="button"
               onClick={() => setActiveView("DELIVERIES")}
-              className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
-                activeView === "DELIVERIES"
-                  ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
+              className={`rounded-lg px-4 py-2 text-sm font-medium transition ${activeView === "DELIVERIES"
+                ? "bg-white text-slate-900 shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+                }`}
             >
               Entregas <span className="ml-1 text-xs opacity-60">F4</span>
             </button>
@@ -2425,231 +2555,198 @@ export default function PosClient({
       </header>
 
       <div className="space-y-6 p-4 md:p-6">
-      <OpeningConfirmationModal
-        openings={pendingOpenings}
-        isPending={isPending}
-        onSelectOrigin={handleSelectCommercialOpeningSource}
-        onConfirm={handleConfirmOpenings}
-        onCancel={handleCancelOpenings}
-      />
+        <OpeningConfirmationModal
+          openings={pendingOpenings}
+          isPending={isPending}
+          onSelectOrigin={handleSelectCommercialOpeningSource}
+          onConfirm={handleConfirmOpenings}
+          onCancel={handleCancelOpenings}
+        />
 
-      <DeliverySetupModal
-        open={showDeliverySetupModal}
-        onClose={() => setShowDeliverySetupModal(false)}
-        disabled={isSaleAwaitingConfirmation}
-        customerName={selectedCustomer?.name ?? "cliente"}
-        addresses={selectedCustomer?.addresses ?? []}
-        selectedAddressId={selectedAddressId}
-        onSelectAddress={setSelectedAddressId}
-        currentAddress={currentDeliveryAddress}
-        isTemporaryAddress={Boolean(temporaryAddress)}
-        onOpenTemporaryAddress={() => {
-          setTemporaryAddressDraft(
-            temporaryAddress
-              ? { ...temporaryAddress }
-              : emptyDeliveryAddress,
-          );
-          setShowTemporaryAddressModal(true);
-        }}
-        onUseRegisteredAddress={() => setTemporaryAddress(null)}
-      />
+        <DeliverySetupModal
+          open={showDeliverySetupModal}
+          onClose={() => setShowDeliverySetupModal(false)}
+          disabled={isSaleAwaitingConfirmation}
+          customerName={selectedCustomer?.name ?? "cliente"}
+          addresses={selectedCustomer?.addresses ?? []}
+          selectedAddressId={selectedAddressId}
+          onSelectAddress={setSelectedAddressId}
+          currentAddress={currentDeliveryAddress}
+          isTemporaryAddress={Boolean(temporaryAddress)}
+          onOpenTemporaryAddress={() => {
+            setTemporaryAddressDraft(
+              temporaryAddress
+                ? { ...temporaryAddress }
+                : emptyDeliveryAddress,
+            );
+            setShowTemporaryAddressModal(true);
+          }}
+          onUseRegisteredAddress={() => setTemporaryAddress(null)}
+        />
 
-      <PaymentModal
-        open={showPaymentModal}
-        onClose={() => setShowPaymentModal(false)}
-        isDelivery={isDelivery}
-        isPending={isPending}
-        isSaleAwaitingConfirmation={isSaleAwaitingConfirmation}
-        hasIncompleteComposition={hasIncompleteComposition}
-        isPaymentValid={isPaymentValid}
-        cartItems={cart.map((item) => ({
-          id: item.id,
-          name: item.product.name,
-          quantity: item.quantity,
-          lineTotal:
-            getEffectiveUnitPrice(
-              item.product,
-              item.selections,
-              item.selectedAlternatives,
-            ) *
-            item.quantity,
-        }))}
-        itemsTotal={itemsTotal}
-        deliveryFeeAmount={deliveryFeeAmount}
-        total={total}
-        selectedCustomerName={selectedCustomer?.name ?? null}
-        payments={payments}
-        accountAmount={accountAmount}
-        hasCustomer={Boolean(selectedCustomerId)}
-        paidTotal={paidTotal}
-        accountAmountCents={accountAmountCents}
-        distributedTotalCents={distributedTotalCents}
-        remainingAmount={remainingAmount}
-        changeAmount={changeAmount}
-        changeAmountCents={changeAmountCents}
-        hasInvalidChange={hasInvalidChange}
-        onPaymentChange={handlePaymentChange}
-        onAddPayment={handleAddPayment}
-        onRemovePayment={handleRemovePayment}
-        onAccountAmountChange={setAccountAmount}
-        deliveryPayments={deliveryPayments}
-        deliveryTotalCents={deliveryTotalCents}
-        deliveryChangeCents={deliveryChangeCents}
-        deliveryCashToCollectCents={deliveryCashToCollectCents}
-        deliveryNonCashCents={deliveryNonCashCents}
-        hasDuplicateDeliveryPayments={hasDuplicateDeliveryPayments}
-        onDeliveryPaymentChange={handleDeliveryPaymentChange}
-        onAddDeliveryPayment={handleAddDeliveryPayment}
-        onRemoveDeliveryPayment={handleRemoveDeliveryPayment}
-        onFinalize={handleFinalize}
-      />
+        <PaymentModal
+          open={showPaymentModal}
+          onClose={() => setShowPaymentModal(false)}
+          isDelivery={isDelivery}
+          isPending={isPending}
+          isSaleAwaitingConfirmation={isSaleAwaitingConfirmation}
+          hasIncompleteComposition={hasIncompleteComposition}
+          isPaymentValid={isPaymentValid}
+          cartItems={cart.map((item) => ({
+            id: item.id,
+            name: item.product.name,
+            quantity: item.quantity,
+            lineTotal:
+              getEffectiveUnitPrice(
+                item.product,
+                item.selections,
+                item.selectedAlternatives,
+              ) *
+              item.quantity,
+          }))}
+          itemsTotal={itemsTotal}
+          deliveryFeeAmount={deliveryFeeAmount}
+          total={total}
+          selectedCustomerName={selectedCustomer?.name ?? null}
+          payments={payments}
+          accountAmount={accountAmount}
+          hasCustomer={Boolean(selectedCustomerId)}
+          paidTotal={paidTotal}
+          accountAmountCents={accountAmountCents}
+          distributedTotalCents={distributedTotalCents}
+          remainingAmount={remainingAmount}
+          changeAmount={changeAmount}
+          changeAmountCents={changeAmountCents}
+          hasInvalidChange={hasInvalidChange}
+          onPaymentChange={handlePaymentChange}
+          onAddPayment={handleAddPayment}
+          onRemovePayment={handleRemovePayment}
+          onAccountAmountChange={setAccountAmount}
+          deliveryPayments={deliveryPayments}
+          deliveryTotalCents={deliveryTotalCents}
+          deliveryChangeCents={deliveryChangeCents}
+          deliveryCashToCollectCents={deliveryCashToCollectCents}
+          deliveryNonCashCents={deliveryNonCashCents}
+          hasDuplicateDeliveryPayments={hasDuplicateDeliveryPayments}
+          onDeliveryPaymentChange={handleDeliveryPaymentChange}
+          onAddDeliveryPayment={handleAddDeliveryPayment}
+          onRemoveDeliveryPayment={handleRemoveDeliveryPayment}
+          onFinalize={handleFinalize}
+        />
 
-      {showTemporaryAddressModal && (
-        <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4"
-          onClick={() => setShowTemporaryAddressModal(false)}
-        >
+        {showTemporaryAddressModal && (
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="temporary-address-title"
-            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
-            onClick={(event) => event.stopPropagation()}
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4"
+            onClick={() => setShowTemporaryAddressModal(false)}
           >
-            <h2
-              id="temporary-address-title"
-              className="text-xl font-bold text-gray-900"
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="temporary-address-title"
+              className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
+              onClick={(event) => event.stopPropagation()}
             >
-              Endereço temporário
-            </h2>
+              <h2
+                id="temporary-address-title"
+                className="text-xl font-bold text-gray-900"
+              >
+                Endereço temporário
+              </h2>
 
-            <p className="mt-2 text-sm text-gray-600">
-              Informe o endereço onde esta venda deverá ser entregue.
-              O endereço principal do cliente não será alterado.
-            </p>
+              <p className="mt-2 text-sm text-gray-600">
+                Informe o endereço onde esta venda deverá ser entregue.
+                O endereço principal do cliente não será alterado.
+              </p>
 
-            <form
-              onSubmit={handleSaveTemporaryAddress}
-              className="mt-5 space-y-4"
-            >
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700">
-                    CEP
-                  </label>
-                  <input
-                    value={temporaryAddressDraft.zipCode}
-                    onChange={(event) => {
-                      const formatted = formatCep(event.target.value);
-                      setTemporaryAddressDraft((current) => ({
-                        ...current,
-                        zipCode: formatted,
-                      }));
-                    }}
-                    onBlur={async (event) => {
-                      const digits = event.currentTarget.value.replace(
-                        /\D/g,
-                        "",
-                      );
-                      if (digits.length !== 8) return;
+              <form
+                onSubmit={handleSaveTemporaryAddress}
+                className="mt-5 space-y-4"
+              >
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-gray-700">
+                      CEP
+                    </label>
+                    <input
+                      value={temporaryAddressDraft.zipCode}
+                      onChange={(event) => {
+                        const formatted = formatCep(event.target.value);
+                        setTemporaryAddressDraft((current) => ({
+                          ...current,
+                          zipCode: formatted,
+                        }));
+                      }}
+                      onBlur={async (event) => {
+                        const digits = event.currentTarget.value.replace(
+                          /\D/g,
+                          "",
+                        );
+                        if (digits.length !== 8) return;
 
-                      const address = await fetchAddressByCep(digits);
-                      if (!address) return;
+                        const address = await fetchAddressByCep(digits);
+                        if (!address) return;
 
-                      setTemporaryAddressDraft((current) => ({
-                        ...current,
-                        zipCode: address.zipCode,
-                        street: address.street || current.street,
-                        neighborhood:
-                          address.neighborhood || current.neighborhood,
-                        city: address.city || current.city,
-                        state: address.state || current.state,
-                      }));
-                    }}
-                    maxLength={9}
-                    placeholder="00000-000"
-                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
-                  />
+                        setTemporaryAddressDraft((current) => ({
+                          ...current,
+                          zipCode: address.zipCode,
+                          street: address.street || current.street,
+                          neighborhood:
+                            address.neighborhood || current.neighborhood,
+                          city: address.city || current.city,
+                          state: address.state || current.state,
+                        }));
+                      }}
+                      maxLength={9}
+                      placeholder="00000-000"
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-gray-700">
+                      Número *
+                    </label>
+                    <input
+                      value={temporaryAddressDraft.number}
+                      onChange={(event) =>
+                        setTemporaryAddressDraft((current) => ({
+                          ...current,
+                          number: event.target.value,
+                        }))
+                      }
+                      required
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                    />
+                  </div>
                 </div>
 
                 <div>
                   <label className="mb-1 block text-sm font-medium text-gray-700">
-                    Número *
+                    Rua *
                   </label>
                   <input
-                    value={temporaryAddressDraft.number}
+                    value={temporaryAddressDraft.street}
                     onChange={(event) =>
                       setTemporaryAddressDraft((current) => ({
                         ...current,
-                        number: event.target.value,
+                        street: event.target.value,
                       }))
                     }
                     required
                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
                   />
                 </div>
-              </div>
 
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">
-                  Rua *
-                </label>
-                <input
-                  value={temporaryAddressDraft.street}
-                  onChange={(event) =>
-                    setTemporaryAddressDraft((current) => ({
-                      ...current,
-                      street: event.target.value,
-                    }))
-                  }
-                  required
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">
-                  Complemento
-                </label>
-                <input
-                  value={temporaryAddressDraft.complement}
-                  onChange={(event) =>
-                    setTemporaryAddressDraft((current) => ({
-                      ...current,
-                      complement: event.target.value,
-                    }))
-                  }
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">
-                  Bairro
-                </label>
-                <input
-                  value={temporaryAddressDraft.neighborhood}
-                  onChange={(event) =>
-                    setTemporaryAddressDraft((current) => ({
-                      ...current,
-                      neighborhood: event.target.value,
-                    }))
-                  }
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div className="col-span-2">
+                <div>
                   <label className="mb-1 block text-sm font-medium text-gray-700">
-                    Cidade
+                    Complemento
                   </label>
                   <input
-                    value={temporaryAddressDraft.city}
+                    value={temporaryAddressDraft.complement}
                     onChange={(event) =>
                       setTemporaryAddressDraft((current) => ({
                         ...current,
-                        city: event.target.value,
+                        complement: event.target.value,
                       }))
                     }
                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
@@ -2658,842 +2755,976 @@ export default function PosClient({
 
                 <div>
                   <label className="mb-1 block text-sm font-medium text-gray-700">
-                    UF
+                    Bairro
                   </label>
                   <input
-                    value={temporaryAddressDraft.state}
+                    value={temporaryAddressDraft.neighborhood}
                     onChange={(event) =>
                       setTemporaryAddressDraft((current) => ({
                         ...current,
-                        state: event.target.value.toUpperCase(),
+                        neighborhood: event.target.value,
                       }))
                     }
-                    maxLength={2}
-                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm uppercase outline-none focus:border-blue-500"
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
                   />
                 </div>
-              </div>
 
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">
-                  Ponto de referência
-                </label>
-                <textarea
-                  value={temporaryAddressDraft.reference}
-                  onChange={(event) =>
-                    setTemporaryAddressDraft((current) => ({
-                      ...current,
-                      reference: event.target.value,
-                    }))
-                  }
-                  rows={2}
-                  className="w-full resize-none rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
-                />
-              </div>
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="col-span-2">
+                    <label className="mb-1 block text-sm font-medium text-gray-700">
+                      Cidade
+                    </label>
+                    <input
+                      value={temporaryAddressDraft.city}
+                      onChange={(event) =>
+                        setTemporaryAddressDraft((current) => ({
+                          ...current,
+                          city: event.target.value,
+                        }))
+                      }
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                    />
+                  </div>
 
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">
-                  Taxa de entrega (R$) *
-                </label>
-                <CurrencyInput
-                  value={decimalStringToCents(
-                    temporaryAddressDraft.deliveryFee,
-                  )}
-                  onValueChange={(cents) =>
-                    setTemporaryAddressDraft((current) => ({
-                      ...current,
-                      deliveryFee: centsToDecimalString(cents) || "0.00",
-                    }))
-                  }
-                  allowZero
-                  required
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
-                />
-              </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-gray-700">
+                      UF
+                    </label>
+                    <input
+                      value={temporaryAddressDraft.state}
+                      onChange={(event) =>
+                        setTemporaryAddressDraft((current) => ({
+                          ...current,
+                          state: event.target.value.toUpperCase(),
+                        }))
+                      }
+                      maxLength={2}
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm uppercase outline-none focus:border-blue-500"
+                    />
+                  </div>
+                </div>
 
-              <div className="flex justify-end gap-3 pt-2">
+                <div>
+                  <label className="mb-1 block text-sm font-medium text-gray-700">
+                    Ponto de referência
+                  </label>
+                  <textarea
+                    value={temporaryAddressDraft.reference}
+                    onChange={(event) =>
+                      setTemporaryAddressDraft((current) => ({
+                        ...current,
+                        reference: event.target.value,
+                      }))
+                    }
+                    rows={2}
+                    className="w-full resize-none rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-sm font-medium text-gray-700">
+                    Taxa de entrega (R$) *
+                  </label>
+                  <CurrencyInput
+                    value={decimalStringToCents(
+                      temporaryAddressDraft.deliveryFee,
+                    )}
+                    onValueChange={(cents) =>
+                      setTemporaryAddressDraft((current) => ({
+                        ...current,
+                        deliveryFee: centsToDecimalString(cents) || "0.00",
+                      }))
+                    }
+                    allowZero
+                    required
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowTemporaryAddressModal(false)}
+                    className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                  >
+                    Cancelar
+                  </button>
+
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                  >
+                    Salvar endereço
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {showManageCashModal && canManageCashRegister && cashRegister && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+            onClick={() => setShowManageCashModal(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="manage-cash-register-title"
+              className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2
+                    id="manage-cash-register-title"
+                    className="text-xl font-bold text-gray-900"
+                  >
+                    Gerenciar caixas
+                  </h2>
+                  <p className="mt-1 text-sm text-gray-600">
+                    Abra um novo caixa para outro computador ou troque o caixa
+                    ativo neste PC.
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setShowTemporaryAddressModal(false)}
-                  className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                  onClick={() => setShowManageCashModal(false)}
+                  className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                  aria-label="Fechar"
                 >
-                  Cancelar
+                  ×
                 </button>
+              </div>
+
+              {manageCashNotice ? (
+                <p
+                  role="status"
+                  className="mt-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800"
+                >
+                  {manageCashNotice}
+                </p>
+              ) : null}
+
+              <div className="mt-4">
+                <h3 className="text-sm font-semibold text-slate-700">
+                  Caixas abertos ({openCashRegisters.length})
+                </h3>
+                <ul className="mt-2 space-y-2">
+                  {openCashRegisters.map((register) => {
+                    const isCurrent = register.id === cashRegister.id;
+                    return (
+                      <li key={register.id}>
+                        <button
+                          type="button"
+                          disabled={isCurrent}
+                          onClick={() => {
+                            setSelectedCashRegisterId(register.id);
+                            setShowManageCashModal(false);
+                          }}
+                          className={`flex w-full items-center justify-between gap-3 rounded-lg border px-4 py-3 text-left transition ${isCurrent
+                            ? "border-emerald-300 bg-emerald-50/70"
+                            : "border-slate-200 hover:border-blue-400 hover:bg-blue-50"
+                            }`}
+                        >
+                          <span className="min-w-0">
+                            <span className="block font-semibold text-slate-900">
+                              {register.name}
+                            </span>
+                            <span className="block text-xs text-slate-500">
+                              Aberto por {register.openedByName} em{" "}
+                              {cashRegisterOpenedAtFormatter.format(
+                                new Date(register.openedAt),
+                              )}
+                            </span>
+                          </span>
+                          <span
+                            className={`shrink-0 text-xs font-semibold ${isCurrent ? "text-emerald-700" : "text-blue-600"
+                              }`}
+                          >
+                            {isCurrent ? "Em uso" : "Trocar para este"}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+
+              <form
+                className="mt-6 space-y-4 border-t border-slate-100 pt-5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setOpeningError("");
+                  setManageCashNotice("");
+
+                  startOpeningTransition(async () => {
+                    const result = await openCashRegister(
+                      openingName,
+                      openingAmount,
+                    );
+
+                    if (!result.success) {
+                      setOpeningError(result.error);
+                      return;
+                    }
+
+                    const createdName = openingName.trim();
+                    setOpeningName("");
+                    setOpeningAmount("0.00");
+                    setManageCashNotice(
+                      `Caixa "${createdName}" aberto! Ele já pode ser selecionado em outros computadores.`,
+                    );
+                    router.refresh();
+                  });
+                }}
+              >
+                <h3 className="font-semibold text-slate-900">
+                  Abrir novo caixa
+                </h3>
+
+                <div>
+                  <label
+                    htmlFor="manageOpeningName"
+                    className="mb-2 block text-sm font-medium text-gray-700"
+                  >
+                    Nome do caixa
+                  </label>
+                  <Input
+                    id="manageOpeningName"
+                    value={openingName}
+                    onChange={(event) => setOpeningName(event.target.value)}
+                    placeholder="Ex.: Caixa 2, Balcão"
+                    maxLength={40}
+                    disabled={isOpeningPending}
+                    className="h-12"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="manageOpeningAmount"
+                    className="mb-2 block text-sm font-medium text-gray-700"
+                  >
+                    Dinheiro inicial na gaveta (R$)
+                  </label>
+
+                  <CurrencyInput
+                    id="manageOpeningAmount"
+                    value={decimalStringToCents(openingAmount)}
+                    onValueChange={(cents) =>
+                      setOpeningAmount(centsToDecimalString(cents) || "0.00")
+                    }
+                    allowZero
+                    disabled={isOpeningPending}
+                    className="w-full rounded-lg border border-gray-300 px-4 py-3 text-lg outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                {openingError && (
+                  <p role="alert" className="text-sm text-red-600">
+                    {openingError}
+                  </p>
+                )}
 
                 <button
                   type="submit"
-                  className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                  disabled={isOpeningPending || !openingName.trim()}
+                  className="w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  Salvar endereço
+                  {isOpeningPending ? "Abrindo caixa..." : "Abrir novo caixa"}
                 </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {showManageCashModal && canManageCashRegister && cashRegister && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          onClick={() => setShowManageCashModal(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="manage-cash-register-title"
-            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2
-                  id="manage-cash-register-title"
-                  className="text-xl font-bold text-gray-900"
-                >
-                  Gerenciar caixas
-                </h2>
-                <p className="mt-1 text-sm text-gray-600">
-                  Abra um novo caixa para outro computador ou troque o caixa
-                  ativo neste PC.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowManageCashModal(false)}
-                className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                aria-label="Fechar"
-              >
-                ×
-              </button>
+              </form>
             </div>
-
-            {manageCashNotice ? (
-              <p
-                role="status"
-                className="mt-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800"
-              >
-                {manageCashNotice}
-              </p>
-            ) : null}
-
-            <div className="mt-4">
-              <h3 className="text-sm font-semibold text-slate-700">
-                Caixas abertos ({openCashRegisters.length})
-              </h3>
-              <ul className="mt-2 space-y-2">
-                {openCashRegisters.map((register) => {
-                  const isCurrent = register.id === cashRegister.id;
-                  return (
-                    <li key={register.id}>
-                      <button
-                        type="button"
-                        disabled={isCurrent}
-                        onClick={() => {
-                          setSelectedCashRegisterId(register.id);
-                          setShowManageCashModal(false);
-                        }}
-                        className={`flex w-full items-center justify-between gap-3 rounded-lg border px-4 py-3 text-left transition ${
-                          isCurrent
-                            ? "border-emerald-300 bg-emerald-50/70"
-                            : "border-slate-200 hover:border-blue-400 hover:bg-blue-50"
-                        }`}
-                      >
-                        <span className="min-w-0">
-                          <span className="block font-semibold text-slate-900">
-                            {register.name}
-                          </span>
-                          <span className="block text-xs text-slate-500">
-                            Aberto por {register.openedByName} em{" "}
-                            {cashRegisterOpenedAtFormatter.format(
-                              new Date(register.openedAt),
-                            )}
-                          </span>
-                        </span>
-                        <span
-                          className={`shrink-0 text-xs font-semibold ${
-                            isCurrent ? "text-emerald-700" : "text-blue-600"
-                          }`}
-                        >
-                          {isCurrent ? "Em uso" : "Trocar para este"}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-
-            <form
-              className="mt-6 space-y-4 border-t border-slate-100 pt-5"
-              onSubmit={(event) => {
-                event.preventDefault();
-                setOpeningError("");
-                setManageCashNotice("");
-
-                startOpeningTransition(async () => {
-                  const result = await openCashRegister(
-                    openingName,
-                    openingAmount,
-                  );
-
-                  if (!result.success) {
-                    setOpeningError(result.error);
-                    return;
-                  }
-
-                  const createdName = openingName.trim();
-                  setOpeningName("");
-                  setOpeningAmount("0.00");
-                  setManageCashNotice(
-                    `Caixa "${createdName}" aberto! Ele já pode ser selecionado em outros computadores.`,
-                  );
-                  router.refresh();
-                });
-              }}
-            >
-              <h3 className="font-semibold text-slate-900">
-                Abrir novo caixa
-              </h3>
-
-              <div>
-                <label
-                  htmlFor="manageOpeningName"
-                  className="mb-2 block text-sm font-medium text-gray-700"
-                >
-                  Nome do caixa
-                </label>
-                <Input
-                  id="manageOpeningName"
-                  value={openingName}
-                  onChange={(event) => setOpeningName(event.target.value)}
-                  placeholder="Ex.: Caixa 2, Balcão"
-                  maxLength={40}
-                  disabled={isOpeningPending}
-                  className="h-12"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="manageOpeningAmount"
-                  className="mb-2 block text-sm font-medium text-gray-700"
-                >
-                  Dinheiro inicial na gaveta (R$)
-                </label>
-
-                <CurrencyInput
-                  id="manageOpeningAmount"
-                  value={decimalStringToCents(openingAmount)}
-                  onValueChange={(cents) =>
-                    setOpeningAmount(centsToDecimalString(cents) || "0.00")
-                  }
-                  allowZero
-                  disabled={isOpeningPending}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-3 text-lg outline-none focus:border-blue-500"
-                />
-              </div>
-
-              {openingError && (
-                <p role="alert" className="text-sm text-red-600">
-                  {openingError}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                disabled={isOpeningPending || !openingName.trim()}
-                className="w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {isOpeningPending ? "Abrindo caixa..." : "Abrir novo caixa"}
-              </button>
-            </form>
           </div>
-        </div>
-      )}
+        )}
 
-      {showNewCustomerModal && (
-        <CustomerFormModal
-          open
-          customerId={null}
-          onOpenChange={setShowNewCustomerModal}
-          onSaved={() => {
-            showToast("Cliente cadastrado com sucesso!", "success");
-            router.refresh();
-          }}
-        />
-      )}
+        {showNewCustomerModal && (
+          <CustomerFormModal
+            open
+            customerId={null}
+            onOpenChange={setShowNewCustomerModal}
+            onSaved={() => {
+              showToast("Cliente cadastrado com sucesso!", "success");
+              router.refresh();
+            }}
+          />
+        )}
 
-      {showReceiveDebtModal && cashRegister && activeView === "SALES" && (
-        <ReceiveDebtModal
-          cashRegisterId={cashRegisterId}
-          customers={customers}
-          onClose={() => setShowReceiveDebtModal(false)}
-          onSuccess={(result) => {
-            setShowReceiveDebtModal(false);
+        {showReceiveDebtModal && cashRegister && activeView === "SALES" && (
+          <ReceiveDebtModal
+            cashRegisterId={cashRegisterId}
+            customers={customers}
+            onClose={() => setShowReceiveDebtModal(false)}
+            onSuccess={(result) => {
+              setShowReceiveDebtModal(false);
 
-            showToast(
-              `Recebimento de ${currency.format(Number(result.amountPaid))} registrado!${
-                Number(result.changeAmount) > 0
+              showToast(
+                `Recebimento de ${currency.format(Number(result.amountPaid))} registrado!${Number(result.changeAmount) > 0
                   ? ` Troco: ${currency.format(Number(result.changeAmount))}`
                   : ""
-              }`,
-            );
+                }`,
+              );
 
-            router.refresh();
-          }}
-        />
-      )}
+              router.refresh();
+            }}
+          />
+        )}
 
-      {activeView === "SALES" ? (
-        cashRegister ? (
-          <div className="grid gap-6 lg:grid-cols-[1fr_400px]">
-            <section className="space-y-4">
-              <Input
-                type="search"
-                value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                  setProductsPage(1);
-                }}
-                placeholder="Buscar por nome, código, código de barras, categoria, tipo..."
-                disabled={isSaleAwaitingConfirmation}
-                className="h-11"
-              />
+        {activeView === "SALES" ? (
+          cashRegister ? (
+            <div className="grid gap-6 lg:grid-cols-[1fr_400px]">
+              <section className="space-y-4">
+                <Input
+                  type="search"
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setProductsPage(1);
+                  }}
+                  placeholder="Buscar por nome, código, código de barras, categoria, tipo..."
+                  disabled={isSaleAwaitingConfirmation}
+                  className="h-11"
+                />
 
-              {productsQuery.isFetching && (
-                <p className="text-xs text-muted-foreground">
-                  Atualizando produtos...
-                </p>
-              )}
-
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                {availableProducts.map((product) => {
-                  const stock = Number(product.stock);
-
-                  return (
-                    <button
-                      key={product.id}
-                      type="button"
-                      disabled={
-                        (stock <= 0 && !product.canOpenFromPackaging) ||
-                        isSaleAwaitingConfirmation
-                      }
-                      onClick={() => addProduct(product)}
-                      className="rounded-xl border border-gray-200 bg-white p-4 text-left transition hover:border-blue-400 hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <div className="flex items-start gap-3">
-                        {product.imageUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={product.imageUrl}
-                            alt=""
-                            className="h-14 w-14 shrink-0 rounded-lg border border-gray-100 object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-xs font-semibold text-slate-500">
-                            {product.name.slice(0, 2).toUpperCase()}
-                          </div>
-                        )}
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="font-semibold text-gray-900">
-                              {product.name}
-                            </span>
-
-                            <span className="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-xs text-slate-600">
-                              {getTypeLabel(product.type)}
-                            </span>
-                          </div>
-
-                          <span className="mt-1 block text-xs text-gray-500">
-                            Código: {product.code}
-                          </span>
-
-                          <span className="mt-2 block text-lg font-bold text-gray-900">
-                            {currency.format(Number(product.salePrice))}
-                          </span>
-
-                          <span className="mt-1 block text-xs text-gray-500">
-                            Disponível: {stock} un.
-                          </span>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-
-                {availableProducts.length === 0 && (
-                  <p className="col-span-full rounded-lg border border-dashed border-gray-300 p-8 text-center text-sm text-gray-500">
-                    Nenhum produto encontrado.
+                {productsQuery.isFetching && (
+                  <p className="text-xs text-muted-foreground">
+                    Atualizando produtos...
                   </p>
                 )}
-              </div>
+                
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {availableProducts.map((product) => {
+                    const stock = Number(product.stock);
+                    const disabled =
+                      (stock <= 0 && !product.canOpenFromPackaging) ||
+                      isSaleAwaitingConfirmation;
 
-              <ListPagination
-                page={productsQuery.data?.page ?? productsPage}
-                pageCount={productsQuery.data?.pageCount ?? 1}
-                total={productsQuery.data?.total ?? 0}
-                pageSize={
-                  productsQuery.data?.pageSize ?? productsPageSize
-                }
-                isLoading={productsQuery.isFetching}
-                onPageChange={setProductsPage}
-                onPageSizeChange={setProductsPageSize}
-              />
-            </section>
+                    return (
+                      <div
+                        key={product.id}
+                        role="button"
+                        tabIndex={disabled ? -1 : 0}
+                        aria-disabled={disabled}
+                        onClick={() => {
+                          if (!disabled) addProduct(product);
+                        }}
+                        onKeyDown={(event) => {
+                          if (disabled) return;
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            addProduct(product);
+                          }
+                        }}
+                        className={`cursor-pointer rounded-xl border border-gray-200 bg-white p-4 text-left transition hover:border-blue-400 hover:shadow-sm ${disabled ? "cursor-not-allowed opacity-50" : ""
+                          }`}
+                      >
+                        <div className="flex items-start gap-3">
+                          {product.imageUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={product.imageUrl}
+                              alt=""
+                              className="h-14 w-14 shrink-0 rounded-lg border border-gray-100 object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-xs font-semibold text-slate-500">
+                              {product.name.slice(0, 2).toUpperCase()}
+                            </div>
+                          )}
 
-            <aside className="sticky top-4 flex h-[calc(100vh-8rem)] flex-col overflow-hidden rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-              <div className="shrink-0 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-lg font-bold text-gray-900">
-                    Venda atual
-                  </h2>
-                  <span className="text-xs text-slate-500">
-                    {cart.reduce((sum, item) => sum + item.quantity, 0)} itens
-                  </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="font-semibold text-gray-900">
+                                {product.name}
+                              </span>
+
+                              <div className="flex shrink-0 items-center gap-1">
+                                <span className="rounded-full bg-slate-100 px-2 py-1 text-xs text-slate-600">
+                                  {getTypeLabel(product.type)}
+                                </span>
+
+                                <InfoPopover product={product} />
+                              </div>
+                            </div>
+
+                            <span className="mt-1 block text-xs text-gray-500">
+                              Código: {product.code}
+                            </span>
+
+                            <span className="mt-2 block text-lg font-bold text-gray-900">
+                              {currency.format(Number(product.salePrice))}
+                            </span>
+
+                            <span className="mt-1 block text-xs text-gray-500">
+                              Disponível: {stock} un.
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {availableProducts.length === 0 && (
+                    <p className="col-span-full rounded-lg border border-dashed border-gray-300 p-8 text-center text-sm text-gray-500">
+                      Nenhum produto encontrado.
+                    </p>
+                  )}
                 </div>
 
-                {!showCustomerSection ? (
-                  <button
-                    type="button"
-                    disabled={isSaleAwaitingConfirmation}
-                    onClick={() => setShowCustomerSection(true)}
-                    className="text-sm font-medium text-blue-600 hover:underline disabled:opacity-50"
-                  >
-                    + Adicionar cliente
-                  </button>
-                ) : (
-                  <div className="space-y-2">
-                    <div className="flex items-end gap-2">
-                      <div className="relative min-w-0 flex-1">
-                        <label
-                          htmlFor="customerSearch"
-                          className="mb-1 block text-sm font-medium text-gray-700"
-                        >
-                          Cliente
-                        </label>
+                <ListPagination
+                  page={productsQuery.data?.page ?? productsPage}
+                  pageCount={productsQuery.data?.pageCount ?? 1}
+                  total={productsQuery.data?.total ?? 0}
+                  pageSize={
+                    productsQuery.data?.pageSize ?? productsPageSize
+                  }
+                  isLoading={productsQuery.isFetching}
+                  onPageChange={setProductsPage}
+                  onPageSizeChange={setProductsPageSize}
+                />
+              </section>
 
-                        <input
-                          id="customerSearch"
-                          type="text"
-                          value={customerSearch}
-                          placeholder="Nome ou telefone..."
-                          disabled={isSaleAwaitingConfirmation}
-                          onChange={(event) => {
-                            setCustomerSearch(event.target.value);
-                            setSelectedCustomerId("");
-                            setSelectedAddressId("");
-                            setIsDelivery(false);
-                            setShowDeliverySetupModal(false);
-                            setDeliveryPayments([]);
-                            setTemporaryAddress(null);
-                            setShowCustomerOptions(true);
-                          }}
-                          onFocus={() => setShowCustomerOptions(true)}
-                          className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
-                        />
+              <aside className="sticky top-4 flex h-[calc(100vh-8rem)] flex-col overflow-hidden rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+                <div className="shrink-0 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-lg font-bold text-gray-900">
+                      Venda atual
+                    </h2>
+                    <span className="text-xs text-slate-500">
+                      {cart.reduce((sum, item) => sum + item.quantity, 0)} itens
+                    </span>
+                  </div>
 
-                        {showCustomerOptions && customerSearch.trim() && (
-                          <div className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg">
-                            {availableCustomers.length > 0 ? (
-                              availableCustomers.map((customer) => (
-                                <button
-                                  key={customer.id}
-                                  type="button"
-                                  onClick={() => {
-                                    const defaultAddress =
-                                      customer.addresses.find(
-                                        (address) => address.isDefault,
-                                      ) ??
-                                      customer.addresses[0] ??
-                                      null;
+                  {!showCustomerSection ? (
+                    <button
+                      type="button"
+                      disabled={isSaleAwaitingConfirmation}
+                      onClick={() => setShowCustomerSection(true)}
+                      className="text-sm font-medium text-blue-600 hover:underline disabled:opacity-50"
+                    >
+                      + Adicionar cliente
+                    </button>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="flex items-end gap-2">
+                        <div className="relative min-w-0 flex-1">
+                          <label
+                            htmlFor="customerSearch"
+                            className="mb-1 block text-sm font-medium text-gray-700"
+                          >
+                            Cliente
+                          </label>
 
-                                    setSelectedCustomerId(customer.id);
-                                    setSelectedAddressId(
-                                      defaultAddress?.id ?? "",
-                                    );
-                                    setCustomerSearch(
-                                      `${customer.name} — ${customer.phone}`,
-                                    );
-                                    setTemporaryAddress(null);
-                                    setIsDelivery(false);
-                                    setShowDeliverySetupModal(false);
-                                    setDeliveryPayments([]);
-                                    setShowCustomerOptions(false);
-                                  }}
-                                  className="block w-full border-b border-gray-100 px-3 py-3 text-left text-sm hover:bg-gray-50"
-                                >
-                                  <span className="block font-medium text-gray-900">
-                                    {customer.name}
-                                  </span>
-                                  <span className="text-xs text-gray-500">
-                                    {customer.phone}
-                                  </span>
-                                </button>
-                              ))
-                            ) : (
-                              <p className="p-3 text-sm text-gray-500">
-                                Nenhum cliente encontrado.
-                              </p>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={isSaleAwaitingConfirmation}
-                        onClick={() => setShowNewCustomerModal(true)}
-                        title="Cadastrar novo cliente (F5)"
-                        aria-label="Cadastrar novo cliente (F5)"
-                        className="flex h-[38px] shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-3 text-sm font-bold text-blue-700 transition hover:bg-blue-100 disabled:opacity-50"
-                      >
-                        + <span className="ml-1 text-[11px] font-medium">F5</span>
-                      </button>
-
-                      {selectedCustomer ? (
-                        <button
-                          type="button"
-                          disabled={isSaleAwaitingConfirmation}
-                          onClick={() => {
-                            if (isDelivery) {
+                          <input
+                            id="customerSearch"
+                            type="text"
+                            value={customerSearch}
+                            placeholder="Nome ou telefone..."
+                            disabled={isSaleAwaitingConfirmation}
+                            onChange={(event) => {
+                              setCustomerSearch(event.target.value);
+                              setSelectedCustomerId("");
+                              setSelectedAddressId("");
                               setIsDelivery(false);
                               setShowDeliverySetupModal(false);
                               setDeliveryPayments([]);
-                              return;
-                            }
+                              setTemporaryAddress(null);
+                              setShowCustomerOptions(true);
+                            }}
+                            onFocus={() => setShowCustomerOptions(true)}
+                            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
+                          />
 
-                            setIsDelivery(true);
-                            setShowDeliverySetupModal(true);
-                          }}
-                          className={`shrink-0 rounded-lg border px-3 py-2 text-sm font-semibold transition disabled:opacity-50 ${
-                            isDelivery
-                              ? "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700"
-                              : "border-slate-200 bg-white text-slate-700 hover:border-emerald-400 hover:text-emerald-700"
-                          }`}
-                        >
-                          Entrega
-                        </button>
-                      ) : null}
-                    </div>
+                          {showCustomerOptions && customerSearch.trim() && (
+                            <div className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg">
+                              {availableCustomers.length > 0 ? (
+                                availableCustomers.map((customer) => (
+                                  <button
+                                    key={customer.id}
+                                    type="button"
+                                    onClick={() => {
+                                      const defaultAddress =
+                                        customer.addresses.find(
+                                          (address) => address.isDefault,
+                                        ) ??
+                                        customer.addresses[0] ??
+                                        null;
 
-                    <div className="flex flex-wrap gap-3">
-                      {selectedCustomerId ? (
-                        <button
-                          type="button"
-                          disabled={isSaleAwaitingConfirmation}
-                          onClick={() => {
-                            setSelectedCustomerId("");
-                            setSelectedAddressId("");
-                            setCustomerSearch("");
-                            setShowCustomerOptions(false);
-                            setShowCustomerSection(false);
-                            setIsDelivery(false);
-                            setShowDeliverySetupModal(false);
-                            setDeliveryPayments([]);
-                            setTemporaryAddress(null);
-                          }}
-                          className="text-xs text-red-600 hover:underline"
-                        >
-                          Remover cliente
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isSaleAwaitingConfirmation}
-                          onClick={() => {
-                            setShowCustomerSection(false);
-                            setCustomerSearch("");
-                            setShowCustomerOptions(false);
-                          }}
-                          className="text-xs text-gray-500 hover:underline"
-                        >
-                          Cancelar
-                        </button>
-                      )}
-
-                      {selectedCustomer && isDelivery ? (
-                        <button
-                          type="button"
-                          disabled={isSaleAwaitingConfirmation}
-                          onClick={() => setShowDeliverySetupModal(true)}
-                          className="text-xs font-semibold text-blue-700 hover:underline disabled:opacity-50"
-                        >
-                          {currentDeliveryAddress
-                            ? "Ajustar endereço"
-                            : "Configurar endereço"}
-                        </button>
-                      ) : null}
-                    </div>
-
-                    {selectedCustomer && isDelivery ? (
-                      <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-                        {currentDeliveryAddress ? (
-                          <p className="truncate text-xs text-slate-600">
-                            {currentDeliveryAddress.street},{" "}
-                            {currentDeliveryAddress.number}
-                            {" · "}
-                            {currency.format(
-                              Number(currentDeliveryAddress.deliveryFee),
-                            )}
-                            {temporaryAddress ? " · Temp." : ""}
-                          </p>
-                        ) : (
-                          <p className="text-xs text-amber-700">
-                            Endereço pendente
-                          </p>
-                        )}
-                      </div>
-                    ) : null}
-                  </div>
-                )}
-              </div>
-
-              <div className="mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1">
-                {cart.length === 0 && (
-                  <p className="py-8 text-center text-sm text-gray-500">
-                    Nenhum produto adicionado.
-                  </p>
-                )}
-
-                {cart.map((item) => (
-                  <div
-                    key={item.id}
-                    className="border-b border-gray-100 pb-4"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="font-medium text-gray-900">
-                          {item.product.name}
-                        </p>
-
-                        <p className="text-xs text-gray-500">
-                          {getTypeLabel(item.product.type)}
-                        </p>
-
-                        <p className="text-sm text-gray-500">
-                          {currency.format(
-                            getEffectiveUnitPrice(
-                              item.product,
-                              item.selections,
-                              item.selectedAlternatives,
-                            ),
+                                      setSelectedCustomerId(customer.id);
+                                      setSelectedAddressId(
+                                        defaultAddress?.id ?? "",
+                                      );
+                                      setCustomerSearch(
+                                        `${customer.name} — ${customer.phone}`,
+                                      );
+                                      setTemporaryAddress(null);
+                                      setIsDelivery(false);
+                                      setShowDeliverySetupModal(false);
+                                      setDeliveryPayments([]);
+                                      setShowCustomerOptions(false);
+                                    }}
+                                    className="block w-full border-b border-gray-100 px-3 py-3 text-left text-sm hover:bg-gray-50"
+                                  >
+                                    <span className="block font-medium text-gray-900">
+                                      {customer.name}
+                                    </span>
+                                    <span className="text-xs text-gray-500">
+                                      {customer.phone}
+                                    </span>
+                                  </button>
+                                ))
+                              ) : (
+                                <p className="p-3 text-sm text-gray-500">
+                                  Nenhum cliente encontrado.
+                                </p>
+                              )}
+                            </div>
                           )}
-                        </p>
-                      </div>
+                        </div>
 
-                      <div className="flex shrink-0 flex-col items-end gap-2">
-                        {hasCompositionChoices(item.product) ? (
+                        <button
+                          type="button"
+                          disabled={isSaleAwaitingConfirmation}
+                          onClick={() => setShowNewCustomerModal(true)}
+                          title="Cadastrar novo cliente (F5)"
+                          aria-label="Cadastrar novo cliente (F5)"
+                          className="flex h-[38px] shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-3 text-sm font-bold text-blue-700 transition hover:bg-blue-100 disabled:opacity-50"
+                        >
+                          + <span className="ml-1 text-[11px] font-medium">F5</span>
+                        </button>
+
+                        {selectedCustomer ? (
                           <button
                             type="button"
-                            onClick={() => setCompositionItemId(item.id)}
-                            className={`rounded-lg border px-3 py-2 text-sm font-semibold transition ${
-                              isCompositionIncomplete(item)
-                                ? "border-slate-200 bg-white text-slate-700 hover:border-indigo-400 hover:text-indigo-700"
-                                : "border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700"
-                            }`}
+                            disabled={isSaleAwaitingConfirmation}
+                            onClick={() => {
+                              if (isDelivery) {
+                                setIsDelivery(false);
+                                setShowDeliverySetupModal(false);
+                                setDeliveryPayments([]);
+                                return;
+                              }
+
+                              setIsDelivery(true);
+                              setShowDeliverySetupModal(true);
+                            }}
+                            className={`shrink-0 rounded-lg border px-3 py-2 text-sm font-semibold transition disabled:opacity-50 ${isDelivery
+                              ? "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700"
+                              : "border-slate-200 bg-white text-slate-700 hover:border-emerald-400 hover:text-emerald-700"
+                              }`}
                           >
-                            {item.product.type === "COMBO"
-                              ? "Montar combo"
-                              : "Montar dose"}
+                            Entrega
                           </button>
                         ) : null}
-
-                        <button
-                          type="button"
-                          onClick={() => removeProduct(item.id)}
-                          disabled={isSaleAwaitingConfirmation}
-                          className="text-sm text-red-600 hover:underline"
-                        >
-                          Remover
-                        </button>
                       </div>
-                    </div>
 
-                    {hasCompositionChoices(item.product) ? (
-                      <div className="mt-3 space-y-3">
-                        {isCompositionIncomplete(item) ? (
-                          <p className="text-xs font-medium text-amber-700">
-                            {getCompositionSummary(item)
-                              ? `${getCompositionSummary(item)} · escolhas pendentes`
-                              : "Clique em montar para escolher as opções."}
-                          </p>
+                      <div className="flex flex-wrap gap-3">
+                        {selectedCustomerId ? (
+                          <button
+                            type="button"
+                            disabled={isSaleAwaitingConfirmation}
+                            onClick={() => {
+                              setSelectedCustomerId("");
+                              setSelectedAddressId("");
+                              setCustomerSearch("");
+                              setShowCustomerOptions(false);
+                              setShowCustomerSection(false);
+                              setIsDelivery(false);
+                              setShowDeliverySetupModal(false);
+                              setDeliveryPayments([]);
+                              setTemporaryAddress(null);
+                            }}
+                            className="text-xs text-red-600 hover:underline"
+                          >
+                            Remover cliente
+                          </button>
                         ) : (
-                          <p className="text-xs text-slate-600">
-                            {getCompositionSummary(item) || "Sem escolhas adicionais."}
-                          </p>
+                          <button
+                            type="button"
+                            disabled={isSaleAwaitingConfirmation}
+                            onClick={() => {
+                              setShowCustomerSection(false);
+                              setCustomerSearch("");
+                              setShowCustomerOptions(false);
+                            }}
+                            className="text-xs text-gray-500 hover:underline"
+                          >
+                            Cancelar
+                          </button>
                         )}
 
-                        {compositionItemId === item.id && (
-                          <CompositionSetupModal
-                            title={
-                              item.product.type === "COMBO"
-                                ? "Montar combo"
-                                : "Montar dose"
-                            }
-                            productName={item.product.name}
-                            priceLabel={currency.format(
+                        {selectedCustomer && isDelivery ? (
+                          <button
+                            type="button"
+                            disabled={isSaleAwaitingConfirmation}
+                            onClick={() => setShowDeliverySetupModal(true)}
+                            className="text-xs font-semibold text-blue-700 hover:underline disabled:opacity-50"
+                          >
+                            {currentDeliveryAddress
+                              ? "Ajustar endereço"
+                              : "Configurar endereço"}
+                          </button>
+                        ) : null}
+                      </div>
+
+                      {selectedCustomer && isDelivery ? (
+                        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                          {currentDeliveryAddress ? (
+                            <p className="truncate text-xs text-slate-600">
+                              {currentDeliveryAddress.street},{" "}
+                              {currentDeliveryAddress.number}
+                              {" · "}
+                              {currency.format(
+                                Number(currentDeliveryAddress.deliveryFee),
+                              )}
+                              {temporaryAddress ? " · Temp." : ""}
+                            </p>
+                          ) : (
+                            <p className="text-xs text-amber-700">
+                              Endereço pendente
+                            </p>
+                          )}
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1">
+                  {cart.length === 0 && (
+                    <p className="py-8 text-center text-sm text-gray-500">
+                      Nenhum produto adicionado.
+                    </p>
+                  )}
+
+                  {cart.map((item) => (
+                    <div
+                      key={item.id}
+                      className="border-b border-gray-100 pb-4"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="font-medium text-gray-900">
+                            {item.product.name}
+                          </p>
+
+                          <p className="text-xs text-gray-500">
+                            {getTypeLabel(item.product.type)}
+                          </p>
+
+                          <p className="text-sm text-gray-500">
+                            {currency.format(
                               getEffectiveUnitPrice(
                                 item.product,
                                 item.selections,
                                 item.selectedAlternatives,
                               ),
                             )}
-                            isComplete={!isCompositionIncomplete(item)}
-                            onClose={() => setCompositionItemId(null)}
+                          </p>
+                        </div>
+
+                        <div className="flex shrink-0 flex-col items-end gap-2">
+                          {hasCompositionChoices(item.product) ? (
+                            <button
+                              type="button"
+                              onClick={() => setCompositionItemId(item.id)}
+                              className={`rounded-lg border px-3 py-2 text-sm font-semibold transition ${isCompositionIncomplete(item)
+                                ? "border-slate-200 bg-white text-slate-700 hover:border-indigo-400 hover:text-indigo-700"
+                                : "border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700"
+                                }`}
+                            >
+                              {item.product.type === "COMBO"
+                                ? "Montar combo"
+                                : "Montar dose"}
+                            </button>
+                          ) : null}
+
+                          <button
+                            type="button"
+                            onClick={() => removeProduct(item.id)}
+                            disabled={isSaleAwaitingConfirmation}
+                            className="text-sm text-red-600 hover:underline"
                           >
-                        {item.product.type === "COMBO" && (
-                          <p className="text-xs text-gray-500">
-                            Escolha uma única alternativa de preço. Os
-                            complementos podem ser selecionados separadamente.
-                          </p>
-                        )}
-                        {item.product.type === "FRACTIONAL" && (
-                          <p className="text-xs text-gray-500">
-                            Escolha os grupos e opções desejados. O preço é
-                            atualizado conforme as escolhas.
-                          </p>
-                        )}
+                            Remover
+                          </button>
+                        </div>
+                      </div>
 
-                        {item.product.composition?.groups.map((group) => {
-                          const alternatives = group.alternatives ?? [];
-                          const selectedAlternativeId =
-                            item.selectedAlternatives[group.id] ??
-                            item.selections.find(
-                              (selection) => selection.groupId === group.id,
-                            )?.alternativeId ??
-                            (alternatives.length === 1
-                              ? alternatives[0].id
-                              : "");
-                          const selectedAlternative = alternatives.find(
-                            (alternative) =>
-                              alternative.id === selectedAlternativeId,
-                          );
-                          const exclusiveChoice =
-                            item.product.type === "FRACTIONAL" ||
-                            group.kind === "PRICE_VARIANT";
+                      {hasCompositionChoices(item.product) ? (
+                        <div className="mt-3 space-y-3">
+                          {isCompositionIncomplete(item) ? (
+                            <p className="text-xs font-medium text-amber-700">
+                              {getCompositionSummary(item)
+                                ? `${getCompositionSummary(item)} · escolhas pendentes`
+                                : "Clique em montar para escolher as opções."}
+                            </p>
+                          ) : (
+                            <p className="text-xs text-slate-600">
+                              {getCompositionSummary(item) || "Sem escolhas adicionais."}
+                            </p>
+                          )}
 
-                          if (exclusiveChoice) {
-                            return (
-                              <div key={group.id} className="space-y-2">
-                                {alternatives.length > 1 && (
-                                  <>
-                                    <label
-                                      htmlFor={`${item.id}-${group.id}`}
-                                      className="mb-1 block text-sm font-medium text-gray-700"
-                                    >
-                                      {group.name}
-                                      {group.required ? " *" : " (opcional)"}
-                                    </label>
-                                    <select
-                                      id={`${item.id}-${group.id}`}
-                                      value={selectedAlternativeId}
-                                      disabled={isSaleAwaitingConfirmation}
-                                      onChange={(event) =>
-                                        selectComboAlternative(
-                                          item.id,
-                                          group.id,
-                                          event.target.value,
-                                        )
-                                      }
-                                      className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
-                                    >
-                                      <option value="">
-                                        {group.required
-                                          ? "Selecione uma alternativa..."
-                                          : "Não adicionar"}
-                                      </option>
-                                      {alternatives.map((alternative) => (
-                                        <option
-                                          key={alternative.id}
-                                          value={alternative.id}
-                                        >
-                                          {alternative.name} — acréscimo{" "}
-                                          {currency.format(
-                                            Number(
-                                              alternative.priceAdjustment,
-                                            ),
-                                          )}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  </>
-                                )}
+                          {compositionItemId === item.id && (
+                            <CompositionSetupModal
+                              title={
+                                item.product.type === "COMBO"
+                                  ? "Montar combo"
+                                  : "Montar dose"
+                              }
+                              productName={item.product.name}
+                              priceLabel={currency.format(
+                                getEffectiveUnitPrice(
+                                  item.product,
+                                  item.selections,
+                                  item.selectedAlternatives,
+                                ),
+                              )}
+                              isComplete={!isCompositionIncomplete(item)}
+                              onClose={() => setCompositionItemId(null)}
+                            >
+                              {item.product.type === "COMBO" && (
+                                <p className="text-xs text-gray-500">
+                                  Escolha uma única alternativa de preço. Os
+                                  complementos podem ser selecionados separadamente.
+                                </p>
+                              )}
+                              {item.product.type === "FRACTIONAL" && (
+                                <p className="text-xs text-gray-500">
+                                  Escolha os grupos e opções desejados. O preço é
+                                  atualizado conforme as escolhas.
+                                </p>
+                              )}
 
-                                {selectedAlternative && (
-                                  <ComboChoiceField
-                                    id={`${item.id}-${group.id}-${selectedAlternative.id}`}
-                                    groupId={group.id}
-                                    alternativeId={selectedAlternative.id}
-                                    groupName={
-                                      alternatives.length > 1
-                                        ? selectedAlternative.name
-                                        : group.name
-                                    }
-                                    alternative={selectedAlternative}
-                                    required={group.required}
-                                    selections={item.selections}
+                              {(() => {
+                                const preset = buildRedBullTradicionalPreset(
+                                  item.product,
+                                );
+                                if (!preset) return null;
+                                return (
+                                  <button
+                                    type="button"
                                     disabled={isSaleAwaitingConfirmation}
-                                    onChange={(optionId, quantity) =>
-                                      setComboChoiceQuantity(
-                                        item.id,
-                                        group.id,
-                                        selectedAlternative.id,
-                                        optionId,
-                                        quantity,
-                                      )
-                                    }
-                                  />
-                                )}
-                              </div>
-                            );
-                          }
+                                    onClick={() => {
+                                      const nextItem: CartItem = {
+                                        ...item,
+                                        selectedAlternatives:
+                                          preset.selectedAlternatives,
+                                        selections: preset.selections,
+                                      };
+                                      setCart((current) =>
+                                        current.map((cartItem) =>
+                                          cartItem.id === item.id
+                                            ? nextItem
+                                            : cartItem,
+                                        ),
+                                      );
+                                      if (!isCompositionIncomplete(nextItem)) {
+                                        setCompositionItemId(null);
+                                      }
+                                    }}
+                                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-left transition hover:bg-emerald-100 disabled:opacity-50"
+                                  >
+                                    <div className="min-w-0">
+                                      <p className="text-sm font-semibold text-emerald-900">
+                                        Red Bull Tradicional
+                                      </p>
+                                      <p className="truncate text-xs text-emerald-700">
+                                        {preset.summary}
+                                      </p>
+                                    </div>
+                                    <span className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">
+                                      Montar rápido
+                                    </span>
+                                  </button>
+                                );
+                              })()}
 
-                          return (
-                            <div key={group.id} className="space-y-2">
-                              <p className="text-sm font-medium text-gray-700">
-                                {group.name}
-                              </p>
-                              {alternatives.map((alternative) => (
-                                <ComboChoiceField
-                                  key={alternative.id}
-                                  id={`${item.id}-${group.id}-${alternative.id}`}
-                                  groupId={group.id}
-                                  alternativeId={alternative.id}
-                                  groupName={
-                                    alternatives.length > 1
-                                      ? `${group.name} — ${alternative.name}`
-                                      : group.name
-                                  }
-                                  alternative={alternative}
-                                  required={alternative.required}
-                                  selections={item.selections}
-                                  disabled={isSaleAwaitingConfirmation}
-                                  onChange={(optionId, quantity) =>
-                                    setComboChoiceQuantity(
-                                      item.id,
-                                      group.id,
-                                      alternative.id,
-                                      optionId,
-                                      quantity,
-                                    )
-                                  }
-                                />
-                              ))}
-                            </div>
-                          );
-                        })}
+                              {item.product.composition?.groups.map((group) => {
+                                const alternatives = group.alternatives ?? [];
+                                const selectedAlternativeId =
+                                  item.selectedAlternatives[group.id] ??
+                                  item.selections.find(
+                                    (selection) => selection.groupId === group.id,
+                                  )?.alternativeId ??
+                                  (alternatives.length === 1
+                                    ? alternatives[0].id
+                                    : "");
+                                const selectedAlternative = alternatives.find(
+                                  (alternative) =>
+                                    alternative.id === selectedAlternativeId,
+                                );
+                                const exclusiveChoice =
+                                  item.product.type === "FRACTIONAL" ||
+                                  group.kind === "PRICE_VARIANT";
 
-                        {!item.product.composition && (
-                          <p className="text-sm text-red-600">
-                            Este produto não possui composição cadastrada.
-                          </p>
-                        )}
-                          </CompositionSetupModal>
-                        )}
+                                if (exclusiveChoice) {
+                                  return (
+                                    <div key={group.id} className="space-y-2">
+                                      {alternatives.length > 1 && (
+                                        <>
+                                          <label
+                                            htmlFor={`${item.id}-${group.id}`}
+                                            className="mb-1 block text-sm font-medium text-gray-700"
+                                          >
+                                            {group.name}
+                                            {group.required ? " *" : " (opcional)"}
+                                          </label>
+                                          <select
+                                            id={`${item.id}-${group.id}`}
+                                            value={selectedAlternativeId}
+                                            disabled={isSaleAwaitingConfirmation}
+                                            onChange={(event) =>
+                                              selectComboAlternative(
+                                                item.id,
+                                                group.id,
+                                                event.target.value,
+                                              )
+                                            }
+                                            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
+                                          >
+                                            <option value="">
+                                              {group.required
+                                                ? "Selecione uma alternativa..."
+                                                : "Não adicionar"}
+                                            </option>
+                                            {alternatives.map((alternative) => (
+                                              <option
+                                                key={alternative.id}
+                                                value={alternative.id}
+                                              >
+                                                {alternative.name} — acréscimo{" "}
+                                                {currency.format(
+                                                  Number(
+                                                    alternative.priceAdjustment,
+                                                  ),
+                                                )}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </>
+                                      )}
 
-                        <div className="flex items-center gap-3 pt-1">
+                                      {selectedAlternative && (
+                                        <ComboChoiceField
+                                          id={`${item.id}-${group.id}-${selectedAlternative.id}`}
+                                          groupId={group.id}
+                                          alternativeId={selectedAlternative.id}
+                                          groupName={
+                                            alternatives.length > 1
+                                              ? selectedAlternative.name
+                                              : group.name
+                                          }
+                                          alternative={selectedAlternative}
+                                          required={group.required}
+                                          selections={item.selections}
+                                          disabled={isSaleAwaitingConfirmation}
+                                          onChange={(optionId, quantity) =>
+                                            setComboChoiceQuantity(
+                                              item.id,
+                                              group.id,
+                                              selectedAlternative.id,
+                                              optionId,
+                                              quantity,
+                                            )
+                                          }
+                                        />
+                                      )}
+                                    </div>
+                                  );
+                                }
+
+                                return (
+                                  <div key={group.id} className="space-y-2">
+                                    <p className="text-sm font-medium text-gray-700">
+                                      {group.name}
+                                    </p>
+                                    {alternatives.map((alternative) => (
+                                      <ComboChoiceField
+                                        key={alternative.id}
+                                        id={`${item.id}-${group.id}-${alternative.id}`}
+                                        groupId={group.id}
+                                        alternativeId={alternative.id}
+                                        groupName={
+                                          alternatives.length > 1
+                                            ? `${group.name} — ${alternative.name}`
+                                            : group.name
+                                        }
+                                        alternative={alternative}
+                                        required={alternative.required}
+                                        selections={item.selections}
+                                        disabled={isSaleAwaitingConfirmation}
+                                        onChange={(optionId, quantity) =>
+                                          setComboChoiceQuantity(
+                                            item.id,
+                                            group.id,
+                                            alternative.id,
+                                            optionId,
+                                            quantity,
+                                          )
+                                        }
+                                      />
+                                    ))}
+                                  </div>
+                                );
+                              })}
+
+                              {!item.product.composition && (
+                                <p className="text-sm text-red-600">
+                                  Este produto não possui composição cadastrada.
+                                </p>
+                              )}
+                            </CompositionSetupModal>
+                          )}
+
+                          <div className="flex items-center gap-3 pt-1">
+                            <button
+                              type="button"
+                              disabled={isSaleAwaitingConfirmation}
+                              onClick={() =>
+                                changeQuantity(item.id, item.quantity - 1)
+                              }
+                              className="h-8 w-8 rounded border border-gray-300"
+                              aria-label="Diminuir quantidade"
+                            >
+                              −
+                            </button>
+
+                            <span className="min-w-8 text-center font-medium">
+                              {item.quantity}
+                            </span>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                changeQuantity(item.id, item.quantity + 1)
+                              }
+                              disabled={
+                                (Number(item.product.stock) > 0 &&
+                                  item.quantity >=
+                                  Number(item.product.stock)) ||
+                                isSaleAwaitingConfirmation
+                              }
+                              className="h-8 w-8 rounded border border-gray-300 disabled:opacity-40"
+                              aria-label="Aumentar quantidade"
+                            >
+                              +
+                            </button>
+
+                            <span className="ml-auto font-semibold">
+                              {currency.format(
+                                getEffectiveUnitPrice(
+                                  item.product,
+                                  item.selections,
+                                  item.selectedAlternatives,
+                                ) *
+                                item.quantity,
+                              )}
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="mt-3 flex items-center gap-3">
                           <button
                             type="button"
                             disabled={isSaleAwaitingConfirmation}
@@ -3516,9 +3747,8 @@ export default function PosClient({
                               changeQuantity(item.id, item.quantity + 1)
                             }
                             disabled={
-                              (Number(item.product.stock) > 0 &&
-                                item.quantity >=
-                                  Number(item.product.stock)) ||
+                              (!item.product.canOpenFromPackaging &&
+                                item.quantity >= Number(item.product.stock)) ||
                               isSaleAwaitingConfirmation
                             }
                             className="h-8 w-8 rounded border border-gray-300 disabled:opacity-40"
@@ -3534,214 +3764,168 @@ export default function PosClient({
                                 item.selections,
                                 item.selectedAlternatives,
                               ) *
-                                item.quantity,
+                              item.quantity,
                             )}
                           </span>
                         </div>
-                      </div>
-                    ) : (
-                      <div className="mt-3 flex items-center gap-3">
-                        <button
-                          type="button"
-                          disabled={isSaleAwaitingConfirmation}
-                          onClick={() =>
-                            changeQuantity(item.id, item.quantity - 1)
-                          }
-                          className="h-8 w-8 rounded border border-gray-300"
-                          aria-label="Diminuir quantidade"
-                        >
-                          −
-                        </button>
-
-                        <span className="min-w-8 text-center font-medium">
-                          {item.quantity}
-                        </span>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            changeQuantity(item.id, item.quantity + 1)
-                          }
-                          disabled={
-                            (!item.product.canOpenFromPackaging &&
-                              item.quantity >= Number(item.product.stock)) ||
-                            isSaleAwaitingConfirmation
-                          }
-                          className="h-8 w-8 rounded border border-gray-300 disabled:opacity-40"
-                          aria-label="Aumentar quantidade"
-                        >
-                          +
-                        </button>
-
-                        <span className="ml-auto font-semibold">
-                          {currency.format(
-                            getEffectiveUnitPrice(
-                              item.product,
-                              item.selections,
-                              item.selectedAlternatives,
-                            ) *
-                              item.quantity,
-                          )}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-4 shrink-0 space-y-4 border-t border-gray-200 pt-4">
-                <div className="space-y-2">
-                  {isDelivery && (
-                    <>
-                      <div className="flex items-center justify-between text-sm text-gray-600">
-                        <span>Produtos</span>
-                        <span>{currency.format(itemsTotal)}</span>
-                      </div>
-                      <div className="flex items-center justify-between text-sm text-gray-600">
-                        <span>Taxa de entrega</span>
-                        <span>{currency.format(deliveryFeeAmount)}</span>
-                      </div>
-                    </>
-                  )}
-
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-gray-600">Total</span>
-
-                    <span className="text-2xl font-bold text-gray-900">
-                      {currency.format(total)}
-                    </span>
-                  </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
 
-                {hasIncompleteComposition && (
-                  <p className="text-sm text-amber-700">
-                    Configure todas as opções obrigatórias das doses antes de
-                    ir para o pagamento.
-                  </p>
-                )}
+                <div className="mt-4 shrink-0 space-y-4 border-t border-gray-200 pt-4">
+                  <div className="space-y-2">
+                    {isDelivery && (
+                      <>
+                        <div className="flex items-center justify-between text-sm text-gray-600">
+                          <span>Produtos</span>
+                          <span>{currency.format(itemsTotal)}</span>
+                        </div>
+                        <div className="flex items-center justify-between text-sm text-gray-600">
+                          <span>Taxa de entrega</span>
+                          <span>{currency.format(deliveryFeeAmount)}</span>
+                        </div>
+                      </>
+                    )}
 
-                {isDelivery && !currentDeliveryAddress && (
-                  <p className="text-sm text-amber-700">
-                    Informe um endereço de entrega antes de pagar.
-                  </p>
-                )}
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-gray-600">Total</span>
 
-                <div className={isDelivery ? "grid grid-cols-2 gap-2" : ""}>
-                  {isDelivery && (
+                      <span className="text-2xl font-bold text-gray-900">
+                        {currency.format(total)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {hasIncompleteComposition && (
+                    <p className="text-sm text-amber-700">
+                      Configure todas as opções obrigatórias das doses antes de
+                      ir para o pagamento.
+                    </p>
+                  )}
+
+                  {isDelivery && !currentDeliveryAddress && (
+                    <p className="text-sm text-amber-700">
+                      Informe um endereço de entrega antes de pagar.
+                    </p>
+                  )}
+
+                  <div className={isDelivery ? "grid grid-cols-2 gap-2" : ""}>
+                    {isDelivery && (
+                      <button
+                        type="button"
+                        disabled={
+                          cart.length === 0 ||
+                          isPending ||
+                          savingDraft ||
+                          isSaleAwaitingConfirmation
+                        }
+                        onClick={async () => {
+                          setSavingDraft(true);
+                          try {
+                            const result = await saveDeliveryDraft({
+                              id: editingDraftId,
+                              customerId: selectedCustomerId || null,
+                              customerName: selectedCustomer?.name ?? null,
+                              customerPhone: selectedCustomer?.phone ?? null,
+                              selectedAddressId: selectedAddressId || null,
+                              temporaryAddress,
+                              items: cart,
+                            });
+
+                            if (!result.success) {
+                              showToast(result.error, "error");
+                              return;
+                            }
+
+                            setCart([]);
+                            setEditingDraftId(null);
+                            setSelectedCustomerId("");
+                            setSelectedAddressId("");
+                            setCustomerSearch("");
+                            setTemporaryAddress(null);
+                            setIsDelivery(false);
+                            setDeliveryPayments([]);
+                            setShowCustomerSection(false);
+                            showToast("Rascunho de entrega salvo!", "success");
+                            setActiveView("DELIVERIES");
+                            router.refresh();
+                          } finally {
+                            setSavingDraft(false);
+                          }
+                        }}
+                        className="w-full rounded-lg border border-amber-300 bg-amber-50 px-3 py-3 text-sm font-semibold text-amber-900 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {savingDraft
+                          ? "Salvando..."
+                          : editingDraftId
+                            ? "Salvar rascunho"
+                            : "Criar rascunho"}
+                      </button>
+                    )}
+
                     <button
                       type="button"
+                      onClick={() => setShowPaymentModal(true)}
                       disabled={
                         cart.length === 0 ||
                         isPending ||
-                        savingDraft ||
-                        isSaleAwaitingConfirmation
+                        hasIncompleteComposition ||
+                        isSaleAwaitingConfirmation ||
+                        (isDelivery &&
+                          (!selectedCustomerId || !currentDeliveryAddress))
                       }
-                      onClick={async () => {
-                        setSavingDraft(true);
-                        try {
-                          const result = await saveDeliveryDraft({
-                            id: editingDraftId,
-                            customerId: selectedCustomerId || null,
-                            customerName: selectedCustomer?.name ?? null,
-                            customerPhone: selectedCustomer?.phone ?? null,
-                            selectedAddressId: selectedAddressId || null,
-                            temporaryAddress,
-                            items: cart,
-                          });
-
-                          if (!result.success) {
-                            showToast(result.error, "error");
-                            return;
-                          }
-
-                          setCart([]);
-                          setEditingDraftId(null);
-                          setSelectedCustomerId("");
-                          setSelectedAddressId("");
-                          setCustomerSearch("");
-                          setTemporaryAddress(null);
-                          setIsDelivery(false);
-                          setDeliveryPayments([]);
-                          setShowCustomerSection(false);
-                          showToast("Rascunho de entrega salvo!", "success");
-                          setActiveView("DELIVERIES");
-                          router.refresh();
-                        } finally {
-                          setSavingDraft(false);
-                        }
-                      }}
-                      className="w-full rounded-lg border border-amber-300 bg-amber-50 px-3 py-3 text-sm font-semibold text-amber-900 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      {savingDraft
-                        ? "Salvando..."
-                        : editingDraftId
-                          ? "Salvar rascunho"
-                          : "Criar rascunho"}
+                      Ir para pagamento (F2)
                     </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => setShowPaymentModal(true)}
-                    disabled={
-                      cart.length === 0 ||
-                      isPending ||
-                      hasIncompleteComposition ||
-                      isSaleAwaitingConfirmation ||
-                      (isDelivery &&
-                        (!selectedCustomerId || !currentDeliveryAddress))
-                    }
-                    className="w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    Ir para pagamento (F2)
-                  </button>
+                  </div>
                 </div>
-              </div>
-            </aside>
-          </div>
-        ) : null
-      ) : (
-        <DeliveriesTab
-          deliveries={deliveries}
-          motoboys={motoboys}
-          cashRegisterId={cashRegisterId}
-          drafts={deliveryDrafts}
-          onEditDraft={(draft) => {
-            setCart(draft.items as CartItem[]);
-            setEditingDraftId(draft.id);
-            setIsDelivery(true);
-            setShowCustomerSection(true);
-            setSelectedCustomerId(draft.customerId ?? "");
-            setSelectedAddressId(draft.selectedAddressId ?? "");
-            setCustomerSearch(
-              draft.customerName
-                ? `${draft.customerName}${draft.customerPhone ? ` — ${draft.customerPhone}` : ""}`
-                : "",
-            );
-            setTemporaryAddress(
-              (draft.temporaryAddress as DeliveryAddress | null) ?? null,
-            );
-            setDeliveryPayments([]);
-            setActiveView("SALES");
-            showToast(
-              "Rascunho carregado no carrinho. Edite e finalize quando estiver pronto.",
-              "success",
-            );
-          }}
-          onDeleteDraft={async (draftId) => {
-            const result = await deleteDeliveryDraft(draftId);
-            if (!result.success) {
-              showToast(result.error, "error");
-              return;
-            }
-            if (editingDraftId === draftId) {
-              setEditingDraftId(null);
-            }
-            showToast("Rascunho excluído.", "success");
-            router.refresh();
-          }}
-        />
-      )}
+              </aside>
+            </div>
+          ) : null
+        ) : (
+          <DeliveriesTab
+            deliveries={deliveries}
+            motoboys={motoboys}
+            cashRegisterId={cashRegisterId}
+            drafts={deliveryDrafts}
+            onEditDraft={(draft) => {
+              setCart(draft.items as CartItem[]);
+              setEditingDraftId(draft.id);
+              setIsDelivery(true);
+              setShowCustomerSection(true);
+              setSelectedCustomerId(draft.customerId ?? "");
+              setSelectedAddressId(draft.selectedAddressId ?? "");
+              setCustomerSearch(
+                draft.customerName
+                  ? `${draft.customerName}${draft.customerPhone ? ` — ${draft.customerPhone}` : ""}`
+                  : "",
+              );
+              setTemporaryAddress(
+                (draft.temporaryAddress as DeliveryAddress | null) ?? null,
+              );
+              setDeliveryPayments([]);
+              setActiveView("SALES");
+              showToast(
+                "Rascunho carregado no carrinho. Edite e finalize quando estiver pronto.",
+                "success",
+              );
+            }}
+            onDeleteDraft={async (draftId) => {
+              const result = await deleteDeliveryDraft(draftId);
+              if (!result.success) {
+                showToast(result.error, "error");
+                return;
+              }
+              if (editingDraftId === draftId) {
+                setEditingDraftId(null);
+              }
+              showToast("Rascunho excluído.", "success");
+              router.refresh();
+            }}
+          />
+        )}
       </div>
     </main>
   );
