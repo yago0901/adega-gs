@@ -66,7 +66,7 @@ export type PosProductListItem = {
   } | null;
 };
 
-const productInclude = {
+export const productInclude = {
   stockItem: {
     include: {
       balance: true,
@@ -472,7 +472,9 @@ function formatComboChoiceGroups(
   };
 }
 
-function formatPosProduct(product: ProductWithRelations): PosProductListItem {
+export function formatPosProduct(
+  product: ProductWithRelations,
+): PosProductListItem {
   let stock = 0;
 
   if (product.type === "FRACTIONAL") {

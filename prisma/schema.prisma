@@ -93,6 +93,28 @@ enum DeliveryCancellationResolution {
   CUSTOMER_CREDIT
 }
 
+enum AiConversationStatus {
+  BOT_ACTIVE
+  HUMAN_PAUSED
+  CLOSED
+}
+
+enum AiMessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum AiMessageType {
+  TEXT
+  AUDIO
+  IMAGE
+}
+
+enum DeliveryDraftOrigin {
+  POS
+  WHATSAPP_AI
+}
+
 model User {
   id            String   @id @default(cuid())
   name          String
@@ -718,6 +740,7 @@ model Customer {
   addresses        CustomerAddress[]
   sales            Sale[]
   accountMovements CustomerAccountMovement[]
+  aiConversations  AiConversation[]
 
   @@index([name])
 }
@@ -918,8 +941,10 @@ model GoogleDriveBackup {
 }
 
 /// Rascunho de entrega criado no PDV antes de virar venda/entrega efetiva.
+/// Também recebe rascunhos criados pelo atendente virtual (origem WHATSAPP_AI),
+/// que aguardam aprovação de um atendente na aba Entregas.
 model DeliveryDraft {
-  id                String   @id @default(cuid())
+  id                String              @id @default(cuid())
   customerId        String?
   customerName      String?
   customerPhone     String?
@@ -927,10 +952,69 @@ model DeliveryDraft {
   temporaryAddress  Json?
   items             Json
   createdById       String
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
 
-  createdBy User @relation(fields: [createdById], references: [id])
+  origin              DeliveryDraftOrigin @default(POS)
+  aiConversationId    String?
+  aiPaymentPreference String?
+
+  createdBy      User          @relation(fields: [createdById], references: [id])
+  aiConversation AiConversation? @relation(fields: [aiConversationId], references: [id], onDelete: SetNull)
 
   @@index([createdAt])
+  @@index([origin])
+  @@index([aiConversationId])
+}
+
+/// Configuração única do atendente virtual (IA no WhatsApp).
+/// A chave da IA fica em variável de ambiente (GEMINI_API_KEY), nunca no banco.
+model AiAssistantConfig {
+  id             String   @id @default("default")
+  enabled        Boolean  @default(false)
+  welcomeMessage String?
+  pixKey         String?
+  openTime       String   @default("11:00")
+  closeTime      String   @default("03:00")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+/// Conversa do atendente virtual com um cliente, por canal e telefone.
+model AiConversation {
+  id              String               @id @default(cuid())
+  channel         String               @default("WHATSAPP")
+  phone           String
+  phoneNormalized String
+  status          AiConversationStatus @default(BOT_ACTIVE)
+  memory          Json?
+  lastMessageAt   DateTime?
+
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  messages AiMessage[]
+  drafts   DeliveryDraft[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([channel, phoneNormalized])
+  @@index([customerId])
+  @@index([lastMessageAt])
+}
+
+model AiMessage {
+  id        String             @id @default(cuid())
+  direction AiMessageDirection
+  type      AiMessageType      @default(TEXT)
+  content   String             @db.Text
+  toolCalls Json?
+
+  conversationId String
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([conversationId, createdAt])
 }

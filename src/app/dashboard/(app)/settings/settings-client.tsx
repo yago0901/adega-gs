@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { changePassword } from "@/lib/auth-client";
+import { AiAssistantSimulator } from "./ai-assistant-simulator";
 import { BackupCard } from "./backup-card";
 import {
   PRINT_AGENT_DOWNLOAD_URL,
@@ -644,6 +645,8 @@ export function SettingsClient({
         initialFeedback={backupFeedback}
         initialError={backupError}
       />
+
+      <AiAssistantSimulator />
     </div>
   );
 }

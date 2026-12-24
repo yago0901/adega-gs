@@ -185,6 +185,8 @@ export async function loadPosPageData(userId: string) {
           selectedAddressId: true,
           temporaryAddress: true,
           items: true,
+          origin: true,
+          aiPaymentPreference: true,
           createdAt: true,
           updatedAt: true,
           createdBy: {
@@ -278,6 +280,8 @@ export async function loadPosPageData(userId: string) {
       customerPhone: draft.customerPhone,
       selectedAddressId: draft.selectedAddressId,
       temporaryAddress: draft.temporaryAddress,
+      origin: draft.origin,
+      aiPaymentPreference: draft.aiPaymentPreference,
       items: Array.isArray(draft.items) ? draft.items : [],
       createdAt: draft.createdAt.toISOString(),
       updatedAt: draft.updatedAt.toISOString(),

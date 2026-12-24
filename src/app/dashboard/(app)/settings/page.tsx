@@ -102,7 +102,7 @@ async function SettingsContent({
         <div>
           <h1 className="text-2xl font-bold">Preferências</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Senha, impressão do caixa, agente de impressão
+            Senha, impressão do caixa, agente de impressão, atendente virtual
             {canManageBackup ? " e backup do sistema" : ""}.
           </p>
         </div>

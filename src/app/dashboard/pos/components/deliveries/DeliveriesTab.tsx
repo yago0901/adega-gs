@@ -87,6 +87,8 @@ export type DeliveryDraftItem = {
   customerPhone: string | null;
   selectedAddressId: string | null;
   temporaryAddress: unknown;
+  origin: string;
+  aiPaymentPreference: string | null;
   items: unknown[];
   createdAt: string;
   updatedAt: string;
@@ -137,6 +139,47 @@ function matchesCustomerSearch(
   }
 
   return false;
+}
+
+function describeAiPaymentPreference(raw: string | null): string | null {
+  if (!raw) return null;
+
+  try {
+    const parsed = JSON.parse(raw) as {
+      pagamento?: string;
+      metodoNaEntrega?: string | null;
+      trocoPara?: number | null;
+      observacao?: string | null;
+    };
+
+    const parts: string[] = [];
+    if (parsed.pagamento === "PIX_ANTECIPADO") {
+      parts.push("Pix antecipado (conferir comprovante)");
+    } else if (parsed.pagamento === "PAGAR_NA_ENTREGA") {
+      const methodLabels: Record<string, string> = {
+        DINHEIRO: "dinheiro",
+        CARTAO: "cartão",
+        PIX_MAQUININHA: "Pix na maquininha",
+      };
+      const method = parsed.metodoNaEntrega
+        ? methodLabels[parsed.metodoNaEntrega]
+        : null;
+      parts.push(`Pagar na entrega${method ? ` (${method})` : ""}`);
+    }
+
+    if (parsed.trocoPara && parsed.trocoPara > 0) {
+      parts.push(
+        `troco para R$ ${parsed.trocoPara.toFixed(2).replace(".", ",")}`,
+      );
+    }
+    if (parsed.observacao) {
+      parts.push(`Obs.: ${parsed.observacao}`);
+    }
+
+    return parts.length > 0 ? parts.join(" · ") : null;
+  } catch {
+    return null;
+  }
 }
 
 export function DeliveriesTab({
@@ -403,14 +446,23 @@ export function DeliveriesTab({
                         `${item.quantity ?? 1}× ${item.product?.name ?? "Item"}`,
                     )
                     .join(", ");
+                  const aiPaymentLabel =
+                    draft.origin === "WHATSAPP_AI"
+                      ? describeAiPaymentPreference(draft.aiPaymentPreference)
+                      : null;
 
                   return (
                     <tr key={draft.id} className="align-top">
                       <td className="px-3 py-3">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <p className="font-semibold text-gray-900">
                             {draft.customerName || "Cliente não definido"}
                           </p>
+                          {draft.origin === "WHATSAPP_AI" ? (
+                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold tracking-wide text-emerald-800 uppercase">
+                              WhatsApp · IA
+                            </span>
+                          ) : null}
                           <span className="text-xs text-gray-400">
                             {new Date(draft.updatedAt).toLocaleTimeString(
                               "pt-BR",
@@ -426,6 +478,11 @@ export function DeliveriesTab({
                         <p className="mt-1 line-clamp-2 text-xs text-gray-600">
                           {itemsSummary || "Sem itens"}
                         </p>
+                        {aiPaymentLabel ? (
+                          <p className="mt-1 text-[11px] font-medium text-emerald-700">
+                            {aiPaymentLabel}
+                          </p>
+                        ) : null}
                         <p className="mt-1 text-[11px] text-gray-400">
                           Criado por {draft.createdByName}
                         </p>
