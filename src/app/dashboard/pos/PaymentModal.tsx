@@ -12,14 +12,22 @@ const currency = new Intl.NumberFormat("pt-BR", {
   currency: "BRL",
 });
 
+export type PaymentMethodValue =
+  | "CASH"
+  | "PIX"
+  | "PIX_DIRECT"
+  | "CREDIT_CARD"
+  | "DEBIT_CARD"
+  | "DISCOUNT";
+
 export type SalePaymentRequest = {
-  paymentMethod: "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD";
+  paymentMethod: PaymentMethodValue;
   amount: string;
 };
 
 export type DeliveryPaymentRequest = {
   type: "PREPAID" | "TO_COLLECT";
-  method: "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD";
+  method: PaymentMethodValue;
   amount: string;
 };
 
@@ -295,9 +303,11 @@ export default function PaymentModal({
                         className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white p-2.5 text-sm"
                       >
                         <option value="CASH">Dinheiro</option>
-                        <option value="PIX">PIX</option>
+                        <option value="PIX">PIX Maquininha</option>
+                        <option value="PIX_DIRECT">PIX Direto</option>
                         <option value="CREDIT_CARD">Crédito</option>
                         <option value="DEBIT_CARD">Débito</option>
+                        <option value="DISCOUNT">Desconto</option>
                       </select>
 
                       <CurrencyInput
@@ -316,7 +326,8 @@ export default function PaymentModal({
 
                     {payment.type === "TO_COLLECT" &&
                       (payment.method === "CREDIT_CARD" ||
-                        payment.method === "DEBIT_CARD") && (
+                        payment.method === "DEBIT_CARD" ||
+                        payment.method === "PIX") && (
                         <p className="text-xs text-amber-700">
                           Motoboy precisa levar a maquininha.
                         </p>
@@ -427,9 +438,11 @@ export default function PaymentModal({
                       className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white p-2.5 text-sm"
                     >
                       <option value="CASH">Dinheiro</option>
-                      <option value="PIX">PIX</option>
+                      <option value="PIX">PIX Maquininha</option>
+                      <option value="PIX_DIRECT">PIX Direto</option>
                       <option value="CREDIT_CARD">Cartão de crédito</option>
                       <option value="DEBIT_CARD">Cartão de débito</option>
+                      <option value="DISCOUNT">Desconto</option>
                     </select>
 
                     <CurrencyInput

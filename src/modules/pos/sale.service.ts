@@ -68,10 +68,10 @@ export async function finalizeSaleRecord(
       };
     }
 
-    if (payments.length > 4) {
+    if (payments.length > 6) {
       return {
         success: false,
-        error: "Limite de 4 formas de pagamento por venda.",
+        error: "Limite de 6 formas de pagamento por venda.",
       };
     }
 
@@ -82,10 +82,10 @@ export async function finalizeSaleRecord(
       };
     }
 
-    if (deliveryPayments.length > 4) {
+    if (deliveryPayments.length > 6) {
       return {
         success: false,
-        error: "Limite de 4 formas de pagamento por entrega.",
+        error: "Limite de 6 formas de pagamento por entrega.",
       };
     }
 
@@ -199,8 +199,10 @@ export async function finalizeSaleRecord(
     const validPaymentMethods = [
       "CASH",
       "PIX",
+      "PIX_DIRECT",
       "CREDIT_CARD",
       "DEBIT_CARD",
+      "DISCOUNT",
     ] as const;
 
     for (const payment of payments) {

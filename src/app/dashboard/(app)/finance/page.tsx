@@ -28,9 +28,11 @@ const currency = new Intl.NumberFormat("pt-BR", {
 
 const paymentLabels: Record<string, string> = {
   CASH: "Dinheiro",
-  PIX: "Pix",
+  PIX: "Pix Maquininha",
+  PIX_DIRECT: "Pix Direto",
   CREDIT_CARD: "Crédito",
   DEBIT_CARD: "Débito",
+  DISCOUNT: "Desconto",
 };
 
 type FinancePageProps = {

@@ -21,9 +21,11 @@ const paymentMethodLabels: Record<
   string
 > = {
   CASH: "Dinheiro",
-  PIX: "PIX",
+  PIX: "PIX Maquininha",
+  PIX_DIRECT: "PIX Direto",
   CREDIT_CARD: "Crédito",
   DEBIT_CARD: "Débito",
+  DISCOUNT: "Desconto",
 };
 
 export function DeliveryDetailsModal({
@@ -89,7 +91,8 @@ export function DeliveryDetailsModal({
     (payment) =>
       payment.type === "TO_COLLECT" &&
       (payment.method === "CREDIT_CARD" ||
-        payment.method === "DEBIT_CARD"),
+        payment.method === "DEBIT_CARD" ||
+        payment.method === "PIX"),
   );
 
   const address = [

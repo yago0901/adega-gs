@@ -28,7 +28,13 @@ export type DeliveryOrder = {
   payments: {
     id: string;
     type: "PREPAID" | "TO_COLLECT";
-    method: "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD";
+    method:
+      | "CASH"
+      | "PIX"
+      | "PIX_DIRECT"
+      | "CREDIT_CARD"
+      | "DEBIT_CARD"
+      | "DISCOUNT";
     amount: string;
   }[];
   createdAt: string;

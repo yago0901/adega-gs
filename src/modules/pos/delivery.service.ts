@@ -140,15 +140,23 @@ export async function dispatchDeliveryRecord(
 
 export type ConfirmedDeliveryPaymentInput = {
   type: "PREPAID" | "TO_COLLECT";
-  method: "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD";
+  method:
+    | "CASH"
+    | "PIX"
+    | "PIX_DIRECT"
+    | "CREDIT_CARD"
+    | "DEBIT_CARD"
+    | "DISCOUNT";
   amount: string;
 };
 
 const VALID_PAYMENT_METHODS = new Set([
   "CASH",
   "PIX",
+  "PIX_DIRECT",
   "CREDIT_CARD",
   "DEBIT_CARD",
+  "DISCOUNT",
 ]);
 
 export async function completeDeliveryRecord(
@@ -309,7 +317,12 @@ export async function completeDeliveryRecord(
         }
 
         const totalsByMethod = new Map<
-          "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD",
+          | "CASH"
+          | "PIX"
+          | "PIX_DIRECT"
+          | "CREDIT_CARD"
+          | "DEBIT_CARD"
+          | "DISCOUNT",
           Prisma.Decimal
         >();
 
@@ -329,7 +342,13 @@ export async function completeDeliveryRecord(
         }
 
         const salePayments: Array<{
-          paymentMethod: "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD";
+          paymentMethod:
+            | "CASH"
+            | "PIX"
+            | "PIX_DIRECT"
+            | "CREDIT_CARD"
+            | "DEBIT_CARD"
+            | "DISCOUNT";
           amount: Prisma.Decimal;
         }> = [];
 
@@ -340,7 +359,13 @@ export async function completeDeliveryRecord(
           });
         }
 
-        for (const method of ["PIX", "CREDIT_CARD", "DEBIT_CARD"] as const) {
+        for (const method of [
+          "PIX",
+          "PIX_DIRECT",
+          "CREDIT_CARD",
+          "DEBIT_CARD",
+          "DISCOUNT",
+        ] as const) {
           const amount = totalsByMethod.get(method);
           if (amount && amount.gt(0)) {
             salePayments.push({

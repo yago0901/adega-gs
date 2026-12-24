@@ -48,9 +48,11 @@ const currency = new Intl.NumberFormat("pt-BR", {
 
 const paymentLabels: Record<string, string> = {
   CASH: "Dinheiro",
-  PIX: "Pix",
+  PIX: "Pix Maquininha",
+  PIX_DIRECT: "Pix Direto",
   CREDIT_CARD: "Crédito",
   DEBIT_CARD: "Débito",
+  DISCOUNT: "Desconto",
 };
 
 type HistoryClientProps = {
@@ -385,9 +387,11 @@ export function HistoryClient({
               <SelectContent>
                 <SelectItem value="ALL">Todas as formas</SelectItem>
                 <SelectItem value="CASH">Dinheiro</SelectItem>
-                <SelectItem value="PIX">Pix</SelectItem>
+                <SelectItem value="PIX">Pix Maquininha</SelectItem>
+                <SelectItem value="PIX_DIRECT">Pix Direto</SelectItem>
                 <SelectItem value="CREDIT_CARD">Crédito</SelectItem>
                 <SelectItem value="DEBIT_CARD">Débito</SelectItem>
+                <SelectItem value="DISCOUNT">Desconto</SelectItem>
                 {tab === "SALES" && (
                   <SelectItem value="FIADO">Fiado</SelectItem>
                 )}

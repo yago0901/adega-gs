@@ -5,9 +5,11 @@ const STORE_NAME = "Adega GS";
 
 const METHOD_LABEL: Record<string, string> = {
   CASH: "Dinheiro",
-  PIX: "PIX",
+  PIX: "PIX Maquininha",
+  PIX_DIRECT: "PIX Direto",
   CREDIT_CARD: "Crédito",
   DEBIT_CARD: "Débito",
+  DISCOUNT: "Desconto",
 };
 
 type PrintLine = {

@@ -25,8 +25,10 @@ type Customer = {
 type PaymentMethod =
   | "CASH"
   | "PIX"
+  | "PIX_DIRECT"
   | "CREDIT_CARD"
-  | "DEBIT_CARD";
+  | "DEBIT_CARD"
+  | "DISCOUNT";
 
 type PaymentRequest = {
   paymentMethod: PaymentMethod;
@@ -241,7 +243,14 @@ export default function ReceiveDebtModal({
     );
 
     const nextMethod = (
-      ["CASH", "PIX", "CREDIT_CARD", "DEBIT_CARD"] as PaymentMethod[]
+      [
+        "CASH",
+        "PIX",
+        "PIX_DIRECT",
+        "CREDIT_CARD",
+        "DEBIT_CARD",
+        "DISCOUNT",
+      ] as PaymentMethod[]
     ).find((method) => !usedMethods.has(method));
 
     if (!nextMethod) return;
@@ -504,9 +513,11 @@ export default function ReceiveDebtModal({
                     className="min-w-0 flex-1 rounded-md border border-gray-300 p-2 text-sm"
                   >
                     <option value="CASH">Dinheiro</option>
-                    <option value="PIX">PIX</option>
+                    <option value="PIX">PIX Maquininha</option>
+                    <option value="PIX_DIRECT">PIX Direto</option>
                     <option value="CREDIT_CARD">Cartão de crédito</option>
                     <option value="DEBIT_CARD">Cartão de débito</option>
+                    <option value="DISCOUNT">Desconto</option>
                   </select>
 
                   <CurrencyInput

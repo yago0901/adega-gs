@@ -223,8 +223,10 @@ function buildHistorySalesWhere(
     const method = input.payment as
       | "CASH"
       | "PIX"
+      | "PIX_DIRECT"
       | "CREDIT_CARD"
-      | "DEBIT_CARD";
+      | "DEBIT_CARD"
+      | "DISCOUNT";
 
     where.AND = [
       ...(Array.isArray(where.AND)
@@ -390,8 +392,10 @@ export async function listHistoryCredits(
         method: input.payment as
           | "CASH"
           | "PIX"
+          | "PIX_DIRECT"
           | "CREDIT_CARD"
-          | "DEBIT_CARD",
+          | "DEBIT_CARD"
+          | "DISCOUNT",
       },
     };
   }

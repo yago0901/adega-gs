@@ -228,8 +228,10 @@ export async function receiveCustomerDebtPaymentRecord(userId: string,
         const validPaymentMethods = [
             "CASH",
             "PIX",
+            "PIX_DIRECT",
             "CREDIT_CARD",
             "DEBIT_CARD",
+            "DISCOUNT",
         ] as const;
 
         const paymentMethods = new Set<string>();

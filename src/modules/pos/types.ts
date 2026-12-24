@@ -13,14 +13,22 @@ export type SaleRequestItem = {
   }[];
 };
 
+export type PaymentMethodValue =
+  | "CASH"
+  | "PIX"
+  | "PIX_DIRECT"
+  | "CREDIT_CARD"
+  | "DEBIT_CARD"
+  | "DISCOUNT";
+
 export type SalePaymentRequest = {
-  paymentMethod: "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD";
+  paymentMethod: PaymentMethodValue;
   amount: string;
 };
 
 export type DeliveryPaymentRequest = {
   type: "PREPAID" | "TO_COLLECT";
-  method: "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD";
+  method: PaymentMethodValue;
   amount: string;
 };
 

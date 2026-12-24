@@ -10,14 +10,26 @@ import type { DeliveryOrder } from "./DeliveriesTab";
 
 export type ConfirmedDeliveryPayment = {
   type: "PREPAID" | "TO_COLLECT";
-  method: "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD";
+  method:
+    | "CASH"
+    | "PIX"
+    | "PIX_DIRECT"
+    | "CREDIT_CARD"
+    | "DEBIT_CARD"
+    | "DISCOUNT";
   amount: string;
 };
 
 type PaymentRow = {
   id: string;
   type: "PREPAID" | "TO_COLLECT";
-  method: "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD";
+  method:
+    | "CASH"
+    | "PIX"
+    | "PIX_DIRECT"
+    | "CREDIT_CARD"
+    | "DEBIT_CARD"
+    | "DISCOUNT";
   amountCents: number;
 };
 
@@ -37,10 +49,12 @@ const METHOD_OPTIONS: Array<{
   value: PaymentRow["method"];
   label: string;
 }> = [
-  { value: "PIX", label: "PIX" },
+  { value: "PIX", label: "PIX Maquininha" },
+  { value: "PIX_DIRECT", label: "PIX Direto" },
   { value: "CASH", label: "Dinheiro" },
   { value: "CREDIT_CARD", label: "Cartão de Crédito" },
   { value: "DEBIT_CARD", label: "Cartão de Débito" },
+  { value: "DISCOUNT", label: "Desconto" },
 ];
 
 export function CompleteDeliveryModal({

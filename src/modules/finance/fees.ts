@@ -15,8 +15,10 @@ export type PaymentFeeMap = Record<PaymentMethod, number>;
 const DEFAULT_FEES: PaymentFeeMap = {
   CASH: 0,
   PIX: 0,
+  PIX_DIRECT: 0,
   CREDIT_CARD: 0,
   DEBIT_CARD: 0,
+  DISCOUNT: 0,
 };
 
 export async function getPaymentFeeMap(): Promise<PaymentFeeMap> {

@@ -195,7 +195,13 @@ export async function completeDelivery(
   deliveryId: string,
   confirmedPayments?: {
     type: "PREPAID" | "TO_COLLECT";
-    method: "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD";
+    method:
+      | "CASH"
+      | "PIX"
+      | "PIX_DIRECT"
+      | "CREDIT_CARD"
+      | "DEBIT_CARD"
+      | "DISCOUNT";
     amount: string;
   }[],
 ) {

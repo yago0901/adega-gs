@@ -605,14 +605,22 @@ type SaleRequestItem = {
   }[];
 };
 
+type PaymentMethodValue =
+  | "CASH"
+  | "PIX"
+  | "PIX_DIRECT"
+  | "CREDIT_CARD"
+  | "DEBIT_CARD"
+  | "DISCOUNT";
+
 type SalePaymentRequest = {
-  paymentMethod: "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD";
+  paymentMethod: PaymentMethodValue;
   amount: string;
 };
 
 type DeliveryPaymentRequest = {
   type: "PREPAID" | "TO_COLLECT";
-  method: "CASH" | "PIX" | "CREDIT_CARD" | "DEBIT_CARD";
+  method: PaymentMethodValue;
   amount: string;
 };
 
@@ -1037,7 +1045,14 @@ export default function PosClient({
         amount === null ||
         amount <= 0 ||
         !["PREPAID", "TO_COLLECT"].includes(payment.type) ||
-        !["CASH", "PIX", "CREDIT_CARD", "DEBIT_CARD"].includes(payment.method)
+        ![
+          "CASH",
+          "PIX",
+          "PIX_DIRECT",
+          "CREDIT_CARD",
+          "DEBIT_CARD",
+          "DISCOUNT",
+        ].includes(payment.method)
       );
     },
   );
@@ -1080,7 +1095,7 @@ export default function PosClient({
   );
 
   const isDeliveryPaymentValid =
-    deliveryPayments.length <= 4 &&
+    deliveryPayments.length <= 6 &&
     (deliveryPayments.length > 0 || (accountAmountCents ?? 0) > 0) &&
     !hasInvalidDeliveryPayment &&
     !hasDuplicateDeliveryPayments &&
@@ -1154,7 +1169,7 @@ export default function PosClient({
         return;
       }
 
-      if (event.key === "F2") {
+      if (event.key === "F2" || event.code === "F2") {
         event.preventDefault();
         setActiveView("SALES");
 
@@ -1182,8 +1197,8 @@ export default function PosClient({
       }
     }
 
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [
     cashRegister,
     closeSummary,

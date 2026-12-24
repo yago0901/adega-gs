@@ -31,8 +31,10 @@ export function PaymentFeesModal({ initialFees }: PaymentFeesModalProps) {
   const [values, setValues] = useState<Record<PaymentMethod, string>>(() => ({
     CASH: formatInput(initialFees.CASH),
     PIX: formatInput(initialFees.PIX),
+    PIX_DIRECT: formatInput(initialFees.PIX_DIRECT),
     CREDIT_CARD: formatInput(initialFees.CREDIT_CARD),
     DEBIT_CARD: formatInput(initialFees.DEBIT_CARD),
+    DISCOUNT: formatInput(initialFees.DISCOUNT),
   }));
 
   function handleOpenChange(next: boolean) {
@@ -42,8 +44,10 @@ export function PaymentFeesModal({ initialFees }: PaymentFeesModalProps) {
       setValues({
         CASH: formatInput(initialFees.CASH),
         PIX: formatInput(initialFees.PIX),
+        PIX_DIRECT: formatInput(initialFees.PIX_DIRECT),
         CREDIT_CARD: formatInput(initialFees.CREDIT_CARD),
         DEBIT_CARD: formatInput(initialFees.DEBIT_CARD),
+        DISCOUNT: formatInput(initialFees.DISCOUNT),
       });
     }
   }

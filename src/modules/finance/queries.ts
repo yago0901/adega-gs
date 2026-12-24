@@ -17,6 +17,7 @@ import {
 const PAYMENT_METHODS: PaymentMethod[] = [
   "CASH",
   "PIX",
+  "PIX_DIRECT",
   "CREDIT_CARD",
   "DEBIT_CARD",
 ];
