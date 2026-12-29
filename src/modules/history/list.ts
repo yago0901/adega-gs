@@ -9,6 +9,7 @@ import {
   type ListQueryInput,
   type PaginatedResult,
 } from "@/lib/list-query";
+import { buildSearchByTerm } from "@/lib/search-ids";
 
 export type HistorySaleItem = {
   id: string;
@@ -177,10 +178,10 @@ function formatSale(
   };
 }
 
-function buildHistorySalesWhere(
+async function buildHistorySalesWhere(
   input: HistoryListInput,
   query: ReturnType<typeof normalizeListQuery>,
-): Prisma.SaleWhereInput {
+): Promise<Prisma.SaleWhereInput> {
   const createdAt = parseDateRange(query.startDate, query.endDate);
   const where: Prisma.SaleWhereInput = {};
 
@@ -206,14 +207,13 @@ function buildHistorySalesWhere(
 
   if (query.search) {
     const searchTerm = query.search.trim().replace(/^#/, "");
+    const byTerm = await buildSearchByTerm<Prisma.SaleWhereInput>(searchTerm, [
+      { source: "user", where: (ids) => ({ userId: { in: ids } }) },
+      { source: "customerContact", where: (ids) => ({ customerId: { in: ids } }) },
+    ]);
     where.OR = [
       { id: { contains: searchTerm, mode: "insensitive" } },
-      { user: { name: { contains: searchTerm, mode: "insensitive" } } },
-      {
-        customer: {
-          name: { contains: searchTerm, mode: "insensitive" },
-        },
-      },
+      ...(byTerm ? [{ AND: byTerm }] : []),
     ];
   }
 
@@ -255,7 +255,7 @@ export async function listHistorySales(
     sortDir: input.sortDir ?? "desc",
   });
 
-  const where = buildHistorySalesWhere(input, query);
+  const where = await buildHistorySalesWhere(input, query);
 
   const orderBy: Prisma.SaleOrderByWithRelationInput =
     query.sortBy === "total"
@@ -291,7 +291,7 @@ export async function getHistoryMotoboySummary(
   input: HistoryListInput = {},
 ): Promise<HistoryMotoboySummaryItem[]> {
   const query = normalizeListQuery(input);
-  const saleWhere = buildHistorySalesWhere(input, query);
+  const saleWhere = await buildHistorySalesWhere(input, query);
 
   const groups = await prisma.delivery.groupBy({
     by: ["motoboyId", "status"],
@@ -371,14 +371,20 @@ export async function listHistoryCredits(
   }
 
   if (query.search) {
+    const byTerm =
+      await buildSearchByTerm<Prisma.CustomerAccountMovementWhereInput>(
+        query.search,
+        [
+          { source: "user", where: (ids) => ({ userId: { in: ids } }) },
+          {
+            source: "customerContact",
+            where: (ids) => ({ customerId: { in: ids } }),
+          },
+        ],
+      );
     where.OR = [
       { id: { contains: query.search, mode: "insensitive" } },
-      { user: { name: { contains: query.search, mode: "insensitive" } } },
-      {
-        customer: {
-          name: { contains: query.search, mode: "insensitive" },
-        },
-      },
+      ...(byTerm ? [{ AND: byTerm }] : []),
     ];
   }
 
@@ -466,14 +472,16 @@ export async function listHistoryCashRegisters(
   }
 
   if (query.search) {
+    const byTerm = await buildSearchByTerm<Prisma.CashRegisterWhereInput>(
+      query.search,
+      [
+        { source: "cashRegister", where: (ids) => ({ id: { in: ids } }) },
+        { source: "user", where: (ids) => ({ openedById: { in: ids } }) },
+      ],
+    );
     where.OR = [
       { id: { contains: query.search, mode: "insensitive" } },
-      { name: { contains: query.search, mode: "insensitive" } },
-      {
-        openedBy: {
-          name: { contains: query.search, mode: "insensitive" },
-        },
-      },
+      ...(byTerm ? [{ AND: byTerm }] : []),
     ];
   }
 

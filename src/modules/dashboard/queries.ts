@@ -9,6 +9,8 @@ import {
   type ListQueryInput,
   type PaginatedResult,
 } from "@/lib/list-query";
+import { buildSearchByTerm } from "@/lib/search-ids";
+import { matchesSearch } from "@/lib/search-text";
 import { isLowStock } from "@/shared/stock";
 
 export type DashboardCurrentUser = {
@@ -441,8 +443,7 @@ export async function listDashboardLowStock(
   );
 
   if (query.search) {
-    const term = query.search.toLowerCase();
-    items = items.filter((item) => item.name.toLowerCase().includes(term));
+    items = items.filter((item) => matchesSearch(query.search, item.name));
   }
 
   items.sort((a, b) => {
@@ -490,21 +491,26 @@ export async function listDashboardPendingDeliveries(
     sortDir: input.sortDir ?? "desc",
   });
 
+  const byTerm = await buildSearchByTerm<Prisma.DeliveryWhereInput>(
+    query.search,
+    [
+      {
+        source: "customerContact",
+        where: (ids) => ({ sale: { customerId: { in: ids } } }),
+      },
+      {
+        source: "deliveryNeighborhood",
+        where: (names) => ({ sale: { deliveryNeighborhood: { in: names } } }),
+      },
+      { source: "motoboy", where: (ids) => ({ motoboyId: { in: ids } }) },
+    ],
+  );
+
   const where: Prisma.DeliveryWhereInput = {
     status: { in: ["PENDING", "OUT_FOR_DELIVERY"] },
     ...(query.search
       ? {
           OR: [
-            {
-              sale: {
-                customer: {
-                  name: {
-                    contains: query.search,
-                    mode: "insensitive" as const,
-                  },
-                },
-              },
-            },
             {
               sale: {
                 id: {
@@ -513,22 +519,7 @@ export async function listDashboardPendingDeliveries(
                 },
               },
             },
-            {
-              sale: {
-                deliveryNeighborhood: {
-                  contains: query.search,
-                  mode: "insensitive" as const,
-                },
-              },
-            },
-            {
-              motoboy: {
-                name: {
-                  contains: query.search,
-                  mode: "insensitive" as const,
-                },
-              },
-            },
+            ...(byTerm ? [{ AND: byTerm }] : []),
           ],
         }
       : {}),
@@ -597,6 +588,9 @@ export async function listDashboardTodaySales(
   });
 
   const startOfDay = startOfTodaySaoPaulo();
+  const byTerm = await buildSearchByTerm<Prisma.SaleWhereInput>(query.search, [
+    { source: "customerContact", where: (ids) => ({ customerId: { in: ids } }) },
+  ]);
 
   const where = {
     status: "COMPLETED" as const,
@@ -605,19 +599,12 @@ export async function listDashboardTodaySales(
       ? {
           OR: [
             {
-              customer: {
-                name: {
-                  contains: query.search,
-                  mode: "insensitive" as const,
-                },
-              },
-            },
-            {
               id: {
                 contains: query.search,
                 mode: "insensitive" as const,
               },
             },
+            ...(byTerm ? [{ AND: byTerm }] : []),
           ],
         }
       : {}),

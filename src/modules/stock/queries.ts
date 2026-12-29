@@ -1,6 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
+import { findMatchingIds } from "@/lib/search-ids";
 
 export type StockMutationProductSearchItem = {
   id: string;
@@ -57,21 +58,14 @@ export async function searchStockMutationProducts(
   search: string,
   take = 20,
 ): Promise<StockMutationProductSearchItem[]> {
-  const term = search.trim();
+  const matchingIds = await findMatchingIds("product", search);
 
   const products = await prisma.product.findMany({
     where: {
       active: true,
       isDraft: false,
       stockItemId: { not: null },
-      ...(term
-        ? {
-            OR: [
-              { name: { contains: term, mode: "insensitive" as const } },
-              { code: { contains: term, mode: "insensitive" as const } },
-            ],
-          }
-        : {}),
+      ...(matchingIds ? { id: { in: matchingIds } } : {}),
     },
     take,
     orderBy: { name: "asc" },

@@ -9,6 +9,7 @@ import {
   type PaginatedResult,
   type SortDirection,
 } from "@/lib/list-query";
+import { findMatchingIds } from "@/lib/search-ids";
 
 export type CustomerStatusFilter = "ACTIVE" | "INACTIVE" | "ALL";
 
@@ -40,17 +41,13 @@ const customerInclude = {
   },
 } satisfies Prisma.CustomerInclude;
 
-function escapeLike(value: string) {
-  return value.replace(/[\\%_]/g, "\\$&");
-}
-
 /**
  * Ids dos clientes ordenados pelo endereço padrão (rua, bairro, cidade e número),
  * com paginação feita no banco. Os filtros espelham o `where` usado no restante
  * da listagem (ativo, taxa zero e busca por nome, telefone ou endereço).
  */
 async function listCustomerIdsOrderedByAddress(params: {
-  search: string;
+  matchingIds: string[] | null;
   deliveryFeeFilter?: "ALL" | "ZERO";
   status: CustomerStatusFilter;
   sortDir: SortDirection;
@@ -76,24 +73,8 @@ async function listCustomerIdsOrderedByAddress(params: {
     );
   }
 
-  if (params.search) {
-    const pattern = `%${escapeLike(params.search)}%`;
-
-    conditions.push(
-      Prisma.sql`(
-        c."name" ILIKE ${pattern}
-        OR c."phone" ILIKE ${pattern}
-        OR EXISTS (
-          SELECT 1 FROM "CustomerAddress" sa
-          WHERE sa."customerId" = c."id"
-            AND (
-              sa."city" ILIKE ${pattern}
-              OR sa."street" ILIKE ${pattern}
-              OR sa."neighborhood" ILIKE ${pattern}
-            )
-        )
-      )`,
-    );
+  if (params.matchingIds) {
+    conditions.push(Prisma.sql`c."id" = ANY(${params.matchingIds}::text[])`);
   }
 
   const direction = params.sortDir === "desc" ? Prisma.sql`DESC` : Prisma.sql`ASC`;
@@ -148,28 +129,13 @@ export async function listCustomers(
     };
   }
 
-  if (query.search) {
-    where.OR = [
-      { name: { contains: query.search, mode: "insensitive" } },
-      { phone: { contains: query.search, mode: "insensitive" } },
-      {
-        addresses: {
-          some: {
-            OR: [
-              { city: { contains: query.search, mode: "insensitive" } },
-              { street: { contains: query.search, mode: "insensitive" } },
-              { neighborhood: { contains: query.search, mode: "insensitive" } },
-            ],
-          },
-        },
-      },
-    ];
-  }
+  const matchingIds = await findMatchingIds("customer", query.search);
+  if (matchingIds) where.id = { in: matchingIds };
 
   const loadCustomers = async () => {
     if (query.sortBy === "address") {
       const ids = await listCustomerIdsOrderedByAddress({
-        search: query.search,
+        matchingIds,
         deliveryFeeFilter: input.deliveryFeeFilter,
         status,
         sortDir: query.sortDir,

@@ -103,6 +103,29 @@ export async function requireModuleAccess(
   return session;
 }
 
+/** Mesma regra de requireModuleAccess, sem redirecionar (para rotas de API). */
+export async function hasModuleAccess(module: AppModule): Promise<boolean> {
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
+  if (!session) return false;
+
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: {
+      active: true,
+      role: true,
+      accesses: { select: { module: true } },
+    },
+  });
+  if (!user?.active) return false;
+
+  return (
+    user.role === "ADMIN" ||
+    user.accesses.some((access) => access.module === module)
+  );
+}
+
 export async function requireAnyModuleAccess(
   modules: Array<
     | "POS"

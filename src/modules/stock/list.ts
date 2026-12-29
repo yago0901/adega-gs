@@ -9,6 +9,7 @@ import {
   type ListQueryInput,
   type PaginatedResult,
 } from "@/lib/list-query";
+import { buildSearchByTerm } from "@/lib/search-ids";
 import { buildProductSearchWhere } from "@/modules/products/search-where";
 import { isLowStock } from "@/shared/stock";
 
@@ -79,7 +80,7 @@ export async function listStockItems(
     and.push({ active: true });
   }
 
-  const searchWhere = buildProductSearchWhere(query.search);
+  const searchWhere = await buildProductSearchWhere(query.search);
   if (searchWhere) and.push(searchWhere);
 
   if (input.categoryId && input.categoryId !== "ALL") {
@@ -257,15 +258,21 @@ export async function listStockMovements(
   }
 
   if (query.search) {
+    const byTerm = await buildSearchByTerm<Prisma.StockMovementWhereInput>(
+      query.search,
+      [
+        { source: "movementReason", where: (ids) => ({ reason: { in: ids } }) },
+        { source: "stockItem", where: (ids) => ({ stockItemId: { in: ids } }) },
+        {
+          source: "stockPackaging",
+          where: (ids) => ({ stockPackagingId: { in: ids } }),
+        },
+        { source: "user", where: (ids) => ({ userId: { in: ids } }) },
+      ],
+    );
     where.OR = [
       { reason: { contains: query.search, mode: "insensitive" } },
-      { stockItem: { name: { contains: query.search, mode: "insensitive" } } },
-      {
-        stockPackaging: {
-          name: { contains: query.search, mode: "insensitive" },
-        },
-      },
-      { user: { name: { contains: query.search, mode: "insensitive" } } },
+      ...(byTerm ? [{ AND: byTerm }] : []),
     ];
   }
 

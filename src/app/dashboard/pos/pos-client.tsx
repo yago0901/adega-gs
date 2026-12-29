@@ -21,6 +21,7 @@ import {
 } from "@/lib/currency";
 import { printRegisteredSale } from "@/lib/print-sale";
 import { getSaleCode } from "@/lib/sale-code";
+import { matchesSearch } from "@/lib/search-text";
 import { fetchAddressByCep, formatCep } from "@/lib/via-cep";
 import { signOut } from "@/lib/auth-client";
 import {
@@ -30,6 +31,7 @@ import {
   subscribeSelectedCashRegister,
 } from "@/lib/cash-register-selection";
 import { pushPosToast } from "./pos-toast";
+import { useWhatsappOrderAlert } from "./use-whatsapp-order-alert";
 import {
   finalizeSale,
   openCashRegister,
@@ -422,6 +424,13 @@ function isRedBullTradicionalName(name: string) {
   return n.includes("red bull") && n.includes("tradicional");
 }
 
+// O gelo está cadastrado como "Gelo Coko"; aceita as duas grafias. Exige "gelo"
+// no nome para não escolher garrafas/energéticos "Coco e Açaí".
+function isGeloDeCocoName(name: string) {
+  const n = normalizePresetText(name);
+  return n.includes("gelo") && /co[ck]o/.test(n);
+}
+
 function buildRedBullTradicionalPreset(product: Product): {
   selectedAlternatives: Record<string, string>;
   selections: CartItem["selections"];
@@ -493,7 +502,7 @@ function buildRedBullTradicionalPreset(product: Product): {
           alt.options.find(
             (o) =>
               Number(o.available) >= qty &&
-              normalizePresetText(o.name).includes("coco"),
+              isGeloDeCocoName(o.name),
           ) ??
           alt.options.find((o) => Number(o.available) >= qty) ??
           alt.options.find((o) => Number(o.available) > 0);
@@ -517,7 +526,7 @@ function buildRedBullTradicionalPreset(product: Product): {
           alt.options.find(
             (o) =>
               Number(o.available) >= qty &&
-              normalizePresetText(o.name).includes("coco"),
+              isGeloDeCocoName(o.name),
           ) ??
           alt.options.find((o) => Number(o.available) >= qty) ??
           alt.options.find((o) => Number(o.available) > 0);
@@ -815,6 +824,7 @@ export default function PosClient({
   const [showReceiveDebtModal, setShowReceiveDebtModal] = useState(false);
   const [showNewCustomerModal, setShowNewCustomerModal] = useState(false);
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
+  useWhatsappOrderAlert(editingDraftId);
   const [savingDraft, setSavingDraft] = useState(false);
   const [showManageCashModal, setShowManageCashModal] = useState(false);
   const [manageCashNotice, setManageCashNotice] = useState("");
@@ -920,14 +930,10 @@ export default function PosClient({
   const availableProducts = productsQuery.data?.items ?? initialProducts;
 
   const availableCustomers = useMemo(() => {
-    const term = customerSearch.trim().toLowerCase();
+    if (!customerSearch.trim()) return [];
 
-    if (!term) return [];
-
-    return customers.filter(
-      (customer) =>
-        customer.name.toLowerCase().includes(term) ||
-        customer.phone.includes(term),
+    return customers.filter((customer) =>
+      matchesSearch(customerSearch, customer.name, customer.phone),
     );
   }, [customers, customerSearch]);
 
@@ -958,6 +964,30 @@ export default function PosClient({
         deliveryFee: selectedCustomerAddress.deliveryFee,
       }
       : null);
+
+  /** Pedido do WhatsApp cuja taxa ainda está zerada: o atendente é quem define. */
+  function isDraftFeePending(draft: DeliveryDraftItem) {
+    if (draft.origin !== "WHATSAPP_AI") return false;
+
+    const temporary = draft.temporaryAddress as DeliveryAddress | null;
+    if (temporary) return !(Number(temporary.deliveryFee) > 0);
+
+    const addresses =
+      customers.find((customer) => customer.id === draft.customerId)
+        ?.addresses ?? [];
+    const address =
+      addresses.find((item) => item.id === draft.selectedAddressId) ??
+      addresses.find((item) => item.isDefault) ??
+      addresses[0];
+    return !(Number(address?.deliveryFee ?? 0) > 0);
+  }
+
+  const isEditingWhatsappDraft = deliveryDrafts.some(
+    (draft) => draft.id === editingDraftId && draft.origin === "WHATSAPP_AI",
+  );
+  const whatsappDraftCount = deliveryDrafts.filter(
+    (draft) => draft.origin === "WHATSAPP_AI",
+  ).length;
 
   const itemsTotal = cart.reduce(
     (sum, item) =>
@@ -1133,12 +1163,15 @@ export default function PosClient({
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (!["F2", "F3", "F4", "F5"].includes(event.key)) return;
       if (!cashRegister) return;
 
+      // Inclui as janelas que não são controladas aqui (ex.: concluir entrega).
       const hasBlockingModal =
+        document.querySelector('[role="dialog"][aria-modal="true"]') !== null ||
         Boolean(closeSummary) ||
         showCloseModal ||
-        Boolean(cashMovementType) ||
+        showCashMovementModal ||
         showReceiveDebtModal ||
         showNewCustomerModal ||
         showManageCashModal ||
@@ -1147,7 +1180,11 @@ export default function PosClient({
         Boolean(compositionItemId) ||
         isSaleAwaitingConfirmation;
 
-      if (hasBlockingModal) return;
+      if (hasBlockingModal) {
+        // Sem isso o F5 recarregaria a página e apagaria o que foi digitado.
+        event.preventDefault();
+        return;
+      }
 
       if (event.key === "F3") {
         event.preventDefault();
@@ -1169,7 +1206,7 @@ export default function PosClient({
         return;
       }
 
-      if (event.key === "F2" || event.code === "F2") {
+      if (event.key === "F2") {
         event.preventDefault();
         setActiveView("SALES");
 
@@ -1203,7 +1240,7 @@ export default function PosClient({
     cashRegister,
     closeSummary,
     showCloseModal,
-    cashMovementType,
+    showCashMovementModal,
     showReceiveDebtModal,
     showNewCustomerModal,
     showManageCashModal,
@@ -2497,6 +2534,14 @@ export default function PosClient({
                 }`}
             >
               Entregas <span className="ml-1 text-xs opacity-60">F4</span>
+              {whatsappDraftCount > 0 ? (
+                <span
+                  title="Pedidos do WhatsApp aguardando"
+                  className="ml-2 rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-bold text-white"
+                >
+                  {whatsappDraftCount}
+                </span>
+              ) : null}
             </button>
           </nav>
 
@@ -2588,6 +2633,14 @@ export default function PosClient({
           onSelectAddress={setSelectedAddressId}
           currentAddress={currentDeliveryAddress}
           isTemporaryAddress={Boolean(temporaryAddress)}
+          feePending={
+            isEditingWhatsappDraft &&
+            !(Number(currentDeliveryAddress?.deliveryFee ?? 0) > 0)
+          }
+          onFeeChange={(deliveryFee) => {
+            if (!currentDeliveryAddress) return;
+            setTemporaryAddress({ ...currentDeliveryAddress, deliveryFee });
+          }}
           onOpenTemporaryAddress={() => {
             setTemporaryAddressDraft(
               temporaryAddress
@@ -3377,7 +3430,7 @@ export default function PosClient({
                             className="text-xs font-semibold text-blue-700 hover:underline disabled:opacity-50"
                           >
                             {currentDeliveryAddress
-                              ? "Ajustar endereço"
+                              ? "Ajustar endereço ou taxa"
                               : "Configurar endereço"}
                           </button>
                         ) : null}
@@ -3905,6 +3958,7 @@ export default function PosClient({
             motoboys={motoboys}
             cashRegisterId={cashRegisterId}
             drafts={deliveryDrafts}
+            isDraftFeePending={isDraftFeePending}
             onEditDraft={(draft) => {
               setCart(draft.items as CartItem[]);
               setEditingDraftId(draft.id);
@@ -3922,6 +3976,11 @@ export default function PosClient({
               );
               setDeliveryPayments([]);
               setActiveView("SALES");
+              if (isDraftFeePending(draft)) {
+                setShowDeliverySetupModal(true);
+                showToast("Rascunho carregado. Defina a taxa de entrega.");
+                return;
+              }
               showToast(
                 "Rascunho carregado no carrinho. Edite e finalize quando estiver pronto.",
                 "success",

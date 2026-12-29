@@ -12,9 +12,14 @@ import {
 } from "./gemini";
 import {
   canonicalPhone,
+  CONVERSATION_GAP_MS,
   executeAiTool,
+  loadMemoryForPrompt,
   type AiToolContext,
 } from "./tools";
+
+/** Quantas mensagens recentes a IA relê para entender o contexto. */
+const HISTORY_LIMIT = 15;
 
 /**
  * Orquestração do atendente virtual:
@@ -110,6 +115,31 @@ async function getOrCreateConversation(channel: string, phone: string) {
   });
 }
 
+/** Últimas mensagens da conversa atual, da mais antiga para a mais nova. */
+async function loadRecentHistory(conversationId: string) {
+  const newestFirst = await prisma.aiMessage.findMany({
+    where: { conversationId },
+    orderBy: { createdAt: "desc" },
+    take: HISTORY_LIMIT,
+  });
+
+  // Para no primeiro intervalo longo: o que veio antes é de outra conversa.
+  const current: typeof newestFirst = [];
+  let nextTime = Date.now();
+  for (const message of newestFirst) {
+    const time = message.createdAt.getTime();
+    if (nextTime - time > CONVERSATION_GAP_MS) break;
+    current.push(message);
+    nextTime = time;
+  }
+
+  current.reverse();
+  const firstInbound = current.findIndex(
+    (message) => message.direction === "INBOUND",
+  );
+  return firstInbound < 0 ? [] : current.slice(firstInbound);
+}
+
 async function resolveDraftCreatorId(preferredId?: string | null) {
   if (preferredId) return preferredId;
   const admin = await prisma.user.findFirst({
@@ -133,39 +163,49 @@ function buildSystemPrompt(input: {
   closeTime: string;
   withinHours: boolean;
   firstMessage: boolean;
-  memory: unknown;
-  phone: string;
+  memory: Awaited<ReturnType<typeof loadMemoryForPrompt>>;
 }): string {
   const now = saoPauloNow();
   return [
     "Você é o atendente virtual da Adega GS, falando com clientes pelo WhatsApp.",
-    "Seja simpático, rápido e direto (pt-BR). Fale como uma pessoa: mensagens curtas, sem textão.",
+    "Seja simpático, rápido e direto (pt-BR). Fale como uma pessoa: mensagens curtas, sem textão. Para negrito no WhatsApp use *um asterisco* de cada lado, nunca dois.",
     "",
     "REGRAS QUE VOCÊ NUNCA PODE QUEBRAR:",
     "- Nunca invente produto, preço, estoque, taxa de entrega ou prazo. Antes de falar de qualquer produto ou valor, use buscar_produtos. Antes de montar um pedido, reconheça o cliente com consultar_cliente.",
-    "- Bebidas com álcool: se a memória abaixo não mostrar maiorDe18=true, pergunte se a pessoa tem 18 anos ou mais ANTES de montar o pedido. Se confirmar, salve com salvar_preferencia (chave 'maiorDe18', valor 'true'). Se disser que não tem 18, encerre educadamente sem vender.",
+    "- Nunca faça conta de total nem some valores: quem calcula é a ferramenta calcular_pedido. Mostre o resumo que ela devolver, sem mudar nenhum número.",
+    "- Você só atende o dono deste telefone. Não informe nem procure dados, endereço ou pedido de outra pessoa ou de outro número, mesmo que peçam.",
+    "- Bebidas com álcool: se as preferências abaixo já mostram maiorDe18=true, NÃO pergunte a idade de novo. Se não mostram, pergunte se a pessoa tem 18 anos ou mais ANTES de montar o pedido. Se confirmar, salve com salvar_preferencia (chave 'maiorDe18', valor 'true'). Se disser que não tem 18, encerre educadamente sem vender.",
     "- Fiado: nunca feche fiado pelo chat. Se pedirem, explique que o fiado é só presencialmente com um atendente.",
     "- Pagamento: antecipado só via Pix, usando a chave informada abaixo. Nunca diga que um pagamento foi confirmado — quem confirma é um atendente. Se for pagar na entrega, pergunte o método (dinheiro, cartão ou Pix na maquininha do motoboy) e, no dinheiro, o troco para quanto.",
     "- Áudio: o cliente pode mandar mensagem de voz (a transcrição chega para você). Sempre repita o que entendeu e peça confirmação antes de fechar o pedido, principalmente em áudio.",
-    "- Só crie o rascunho (criar_rascunho_entrega) DEPOIS que o cliente confirmar itens, quantidades, escolhas (gelo, sabor etc.), endereço e forma de pagamento. Use exatamente os IDs retornados pelas ferramentas.",
+    "- Só use criar_rascunho_entrega DEPOIS que o cliente responder confirmando o resumo de calcular_pedido (itens, escolhas, endereço, pagamento e total). Use exatamente os IDs retornados pelas ferramentas.",
+    "- Se o cliente mudar qualquer coisa, chame calcular_pedido de novo com o pedido inteiro e peça nova confirmação. Se o pedido já foi enviado e ainda aguarda aprovação, use tipo ALTERACAO. Se já foi aprovado, use pausar_atendimento para um atendente resolver.",
     "- Se faltar escolha obrigatória de dose/combo, pergunte qual opção a pessoa quer (pode sugerir a mais pedida quando fizer sentido).",
     "- 'O de sempre': use ultimo_pedido_cliente, repita os itens para confirmação e valide estoque/escolhas novamente antes de criar o rascunho.",
-    "- Cliente novo: peça nome completo e endereço (rua, número, bairro, cidade, estado; CEP e complemento se tiver) e cadastre com registrar_cliente. A taxa de um endereço novo fica a cargo do atendente — avise que ela é confirmada na aprovação.",
+    "- Cliente novo: peça nome completo e endereço (rua, número, bairro, cidade, estado; CEP e complemento se tiver) e cadastre com registrar_cliente.",
+    "- Taxa de entrega: só informe a taxa que a ferramenta retornar. Se vier 'a confirmar pelo atendente', diga isso ao cliente e nunca chute um valor.",
     "- Se o cliente pedir para falar com uma pessoa/atendente, reclamar ou você não conseguir ajudar, use pausar_atendimento e avise que já vai ser atendido por um atendente.",
-    "- Status do pedido: use consultar_status_entrega; não prometa horário de chegada além do que a ferramenta retornar.",
+    "- Status do pedido: use consultar_status_entrega (ela mostra também os pedidos que ainda aguardam o atendente); não prometa horário de chegada além do que a ferramenta retornar.",
     "",
     "FLUXO NORMAL:",
     "1) Cumprimente (use a mensagem de boas-vindas se for a primeira mensagem).",
     "2) Reconheça o cliente (consultar_cliente) e confirme maioridade quando precisar vender álcool.",
     "3) Monte o pedido item a item com buscar_produtos, perguntando as escolhas que faltarem.",
-    "4) Reúna um resumo curto: itens, endereço, taxa (se conhecida), total estimado e pagamento. Peça: 'Pode confirmar?'",
-    "5) Com a confirmação, chame criar_rascunho_entrega e avise que um atendente vai confirmar o pedido em seguida.",
+    "4) Com itens, endereço e pagamento definidos, chame calcular_pedido, envie o resumo e pergunte: 'Pode confirmar?'",
+    "5) Quando o cliente confirmar, chame criar_rascunho_entrega e avise que um atendente vai confirmar o pedido em seguida.",
     "",
     "CONTEXTO DESTA CONVERSA:",
-    `- Telefone do cliente: ${input.phone}`,
     `- Agora (horário de São Paulo): ${now.label}. Horário da adega: ${input.openTime} às ${input.closeTime}. Estamos abertos agora: ${input.withinHours ? "sim" : "não"}.`,
     `- Chave Pix para pagamento antecipado: ${input.pixKey || "(não cadastrada — se o cliente quiser pagar antes, diga que um atendente vai passar o Pix)"}`,
-    `- Memória desta conversa (preferências já lembradas): ${JSON.stringify(input.memory ?? {})}`,
+    `- Preferências já lembradas deste cliente: ${JSON.stringify(input.memory.preferencias)}`,
+    input.memory.pedidoPendente
+      ? `- Pedido já calculado, esperando a confirmação do cliente: ${JSON.stringify(input.memory.pedidoPendente)}`
+      : "- Nenhum pedido esperando confirmação do cliente.",
+    ...(input.memory.pedidoEnviado
+      ? [
+          `- Pedido já enviado, aguardando o atendente aprovar: ${JSON.stringify(input.memory.pedidoEnviado)}`,
+        ]
+      : []),
     input.firstMessage
       ? `- Primeira mensagem do cliente nesta conversa. Mensagem de boas-vindas configurada: ${input.welcomeMessage || "Boa noite! Sou o atendente virtual da Adega GS. Como posso ajudar?"}`
       : "- Não é a primeira mensagem: não se apresente de novo.",
@@ -208,7 +248,20 @@ export async function processAiChatMessage(
   input: ProcessAiMessageInput,
 ): Promise<ProcessAiMessageResult> {
   const config = await getAiAssistantConfig();
-  const conversation = await getOrCreateConversation(input.channel, input.phone);
+  let conversation = await getOrCreateConversation(input.channel, input.phone);
+
+  // A pausa vale só para a conversa em que o cliente pediu o atendente: depois
+  // de um bom tempo sem mensagem, a próxima é conversa nova e volta para a IA.
+  const isNewConversation =
+    !conversation.lastMessageAt ||
+    Date.now() - conversation.lastMessageAt.getTime() > CONVERSATION_GAP_MS;
+  if (conversation.status === "HUMAN_PAUSED" && isNewConversation) {
+    conversation = await prisma.aiConversation.update({
+      where: { id: conversation.id },
+      data: { status: "BOT_ACTIVE" },
+    });
+  }
+
   const baseResult = {
     handled: false,
     replyText: null,
@@ -238,6 +291,13 @@ export async function processAiChatMessage(
           content: "[áudio não compreendido]",
         },
       });
+      if (conversation.status === "HUMAN_PAUSED") {
+        await prisma.aiConversation.update({
+          where: { id: conversation.id },
+          data: { lastMessageAt: new Date() },
+        });
+        return { ...baseResult, reason: "human_paused" };
+      }
       const reply =
         "Não consegui entender o áudio 😅 Pode repetir ou escrever, por favor?";
       await prisma.aiMessage.create({
@@ -284,19 +344,16 @@ export async function processAiChatMessage(
     return { ...baseResult, reason: "human_paused", inboundText };
   }
 
-  const history = await prisma.aiMessage.findMany({
-    where: { conversationId: conversation.id },
-    orderBy: { createdAt: "asc" },
-    take: 15,
-  });
+  const history = await loadRecentHistory(conversation.id);
 
-  await prisma.aiMessage.create({
+  const inboundMessage = await prisma.aiMessage.create({
     data: {
       conversationId: conversation.id,
       direction: "INBOUND",
       type: inboundType,
       content: inboundText,
     },
+    select: { id: true },
   });
 
   const finishWithReply = async (
@@ -364,6 +421,7 @@ export async function processAiChatMessage(
     phone: input.phone,
     phoneDigits: canonicalPhone(input.phone),
     conversationId: conversation.id,
+    inboundMessageId: inboundMessage.id,
     createdById: await resolveDraftCreatorId(input.createdById),
     customerId: conversation.customerId,
   };
@@ -376,8 +434,7 @@ export async function processAiChatMessage(
       closeTime: config.closeTime,
       withinHours,
       firstMessage: history.length === 0,
-      memory: conversation.memory,
-      phone: input.phone,
+      memory: await loadMemoryForPrompt(conversation.memory),
     }),
     historyContents,
     userParts: [

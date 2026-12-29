@@ -8,6 +8,7 @@ import {
   type ListQueryInput,
   type PaginatedResult,
 } from "@/lib/list-query";
+import { buildProductSearchWhere } from "@/modules/products/search-where";
 import { isLowStock } from "@/shared/stock";
 
 export type ProductListStatus = "ACTIVE" | "INACTIVE" | "ALL";
@@ -112,19 +113,8 @@ export async function listProducts(
     and.push({ active: true });
   }
 
-  if (query.search) {
-    and.push({
-      OR: [
-        { name: { contains: query.search, mode: "insensitive" } },
-        { code: { contains: query.search, mode: "insensitive" } },
-        {
-          category: {
-            name: { contains: query.search, mode: "insensitive" },
-          },
-        },
-      ],
-    });
-  }
+  const searchWhere = await buildProductSearchWhere(query.search);
+  if (searchWhere) and.push(searchWhere);
 
   if (input.categoryId) {
     and.push({ categoryId: input.categoryId });

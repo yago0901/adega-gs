@@ -1,6 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
+import { findMatchingIds } from "@/lib/search-ids";
 
 export async function listActiveProductsWithCategoryAndStockBalance() {
   return prisma.product.findMany({
@@ -345,9 +346,9 @@ export async function searchProductsForFormLink(
     take?: number;
   },
 ): Promise<ProductFormLinkSearchItem[]> {
-  const term = search.trim();
   const take = options?.take ?? 20;
   const excludeProductId = options?.excludeProductId;
+  const matchingIds = await findMatchingIds("product", search);
 
   const products = await prisma.product.findMany({
     where: {
@@ -355,15 +356,10 @@ export async function searchProductsForFormLink(
       isDraft: false,
       type: { in: ["STANDARD", "SUPPLY"] },
       stockItemId: { not: null },
-      ...(excludeProductId ? { id: { not: excludeProductId } } : {}),
-      ...(term
-        ? {
-            OR: [
-              { name: { contains: term, mode: "insensitive" as const } },
-              { code: { contains: term, mode: "insensitive" as const } },
-            ],
-          }
-        : {}),
+      id: {
+        ...(excludeProductId ? { not: excludeProductId } : {}),
+        ...(matchingIds ? { in: matchingIds } : {}),
+      },
       ...(kind === "packaging-parent"
         ? {
             stockPackagingId: null,

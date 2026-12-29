@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { matchesSearch } from "@/lib/search-text";
 
 import { searchProductsForFormLinkAction } from "./actions";
 import type { ProductFormLinkSearchKind } from "./searchable-product-select";
@@ -84,10 +85,7 @@ export function SearchableProductMultiSelect({
 
   const sourceResults: MultiSelectProduct[] = localOptions
     ? localOptions
-      .filter(
-        (option) =>
-          !term || option.name.toLowerCase().includes(term.toLowerCase()),
-      )
+      .filter((option) => matchesSearch(term, option.name))
       .slice(0, 50)
     : (productsQuery.data ?? []);
 

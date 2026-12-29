@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { matchesSearch } from "@/lib/search-text";
 
 import { searchProductsForFormLinkAction } from "./actions";
 
@@ -124,9 +125,7 @@ export function SearchableProductSelect({
 
   const results = localOptions
     ? localOptions
-        .filter((option) =>
-          option.name.toLowerCase().includes(typedTerm.toLowerCase()),
-        )
+        .filter((option) => matchesSearch(typedTerm, option.name))
         .slice(0, 50)
     : (productsQuery.data ?? []);
   const isSearching =

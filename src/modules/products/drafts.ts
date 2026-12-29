@@ -7,6 +7,7 @@ import {
   type ListQueryInput,
   type PaginatedResult,
 } from "@/lib/list-query";
+import { buildProductSearchWhere } from "@/modules/products/search-where";
 
 export type DraftProductListItem = {
   id: string;
@@ -54,24 +55,14 @@ export async function listDraftProducts(
     ? (input.productType as (typeof DRAFT_PRODUCT_TYPES)[number])
     : undefined;
 
+  const searchWhere = await buildProductSearchWhere(query.search);
+
   const where = {
     active: true,
     isDraft: true,
     ...(input.categoryId ? { categoryId: input.categoryId } : {}),
     ...(productType ? { type: productType } : {}),
-    ...(query.search
-      ? {
-          OR: [
-            { name: { contains: query.search, mode: "insensitive" as const } },
-            { code: { contains: query.search, mode: "insensitive" as const } },
-            {
-              category: {
-                name: { contains: query.search, mode: "insensitive" as const },
-              },
-            },
-          ],
-        }
-      : {}),
+    ...(searchWhere ? { AND: [searchWhere] } : {}),
   };
 
   const [total, products] = await Promise.all([

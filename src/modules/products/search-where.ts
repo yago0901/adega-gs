@@ -1,4 +1,8 @@
+import "server-only";
+
 import type { Prisma } from "@/generated/prisma/client";
+import { findIdsByTerm } from "@/lib/search-ids";
+import { getSearchTerms } from "@/lib/search-text";
 
 type ProductTypeValue = "STANDARD" | "SUPPLY" | "FRACTIONAL" | "COMBO";
 
@@ -11,47 +15,28 @@ const TYPE_KEYWORDS: { prefix: string; type: ProductTypeValue }[] = [
   { prefix: "comum", type: "STANDARD" },
 ];
 
-function normalize(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
-}
-
 /**
  * Cada palavra da busca precisa aparecer em algum campo do produto
- * (nome, código, código de barras, descrição, categoria, embalagem ou tipo).
+ * (nome, código, código de barras, descrição, categoria, embalagem ou tipo),
+ * sem diferenciar acento, espaço ou grafia parecida (ver `lib/search-text.ts`).
  */
-export function buildProductSearchWhere(
+export async function buildProductSearchWhere(
   search: string,
-): Prisma.ProductWhereInput | null {
-  const terms = search
-    .trim()
-    .replace(/^#/, "")
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 8);
-
+): Promise<Prisma.ProductWhereInput | null> {
+  const terms = getSearchTerms(search);
   if (terms.length === 0) return null;
 
+  const idsByTerm = await findIdsByTerm("product", terms);
+
   return {
-    AND: terms.map((term) => {
-      const normalized = normalize(term);
+    AND: terms.map((term, index) => {
       const types = TYPE_KEYWORDS.filter(
         (keyword) =>
-          normalized.length >= 3 &&
-          (keyword.prefix.startsWith(normalized) ||
-            normalized.startsWith(keyword.prefix)),
+          term.length >= 3 &&
+          (keyword.prefix.startsWith(term) || term.startsWith(keyword.prefix)),
       ).map((keyword) => keyword.type);
 
-      const or: Prisma.ProductWhereInput[] = [
-        { name: { contains: term, mode: "insensitive" } },
-        { code: { contains: term, mode: "insensitive" } },
-        { barcode: { contains: term, mode: "insensitive" } },
-        { description: { contains: term, mode: "insensitive" } },
-        { category: { name: { contains: term, mode: "insensitive" } } },
-        { stockPackaging: { name: { contains: term, mode: "insensitive" } } },
-      ];
+      const or: Prisma.ProductWhereInput[] = [{ id: { in: idsByTerm[index] } }];
 
       if (types.length > 0) {
         or.push({ type: { in: Array.from(new Set(types)) } });

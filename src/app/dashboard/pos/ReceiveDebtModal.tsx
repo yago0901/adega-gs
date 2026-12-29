@@ -14,6 +14,7 @@ import {
   centsToDecimalString,
   decimalStringToCents,
 } from "@/lib/currency";
+import { matchesSearch } from "@/lib/search-text";
 import { getCustomerOpenDebts, receiveCustomerDebtPayment } from "./customer-account-actions";
 
 type Customer = {
@@ -90,14 +91,10 @@ export default function ReceiveDebtModal({
   const [isPending, startTransition] = useTransition();
 
   const availableCustomers = useMemo(() => {
-    const term = customerSearch.trim().toLowerCase();
+    if (!customerSearch.trim()) return [];
 
-    if (!term) return [];
-
-    return customers.filter(
-      (customer) =>
-        customer.name.toLowerCase().includes(term) ||
-        customer.phone.includes(term),
+    return customers.filter((customer) =>
+      matchesSearch(customerSearch, customer.name, customer.phone),
     );
   }, [customers, customerSearch]);
 

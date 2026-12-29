@@ -8,6 +8,7 @@ import {
   type ListQueryInput,
   type PaginatedResult,
 } from "@/lib/list-query";
+import { findMatchingIds } from "@/lib/search-ids";
 
 export type EmployeeListItem = {
   id: string;
@@ -45,13 +46,8 @@ export async function listEmployees(
     where.active = false;
   }
 
-  if (query.search) {
-    where.OR = [
-      { name: { contains: query.search, mode: "insensitive" } },
-      { username: { contains: query.search, mode: "insensitive" } },
-      { email: { contains: query.search, mode: "insensitive" } },
-    ];
-  }
+  const matchingIds = await findMatchingIds("employee", query.search);
+  if (matchingIds) where.id = { in: matchingIds };
 
   const orderBy: Prisma.UserOrderByWithRelationInput =
     query.sortBy === "email"

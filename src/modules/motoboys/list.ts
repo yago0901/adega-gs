@@ -8,6 +8,7 @@ import {
   type ListQueryInput,
   type PaginatedResult,
 } from "@/lib/list-query";
+import { findMatchingIds } from "@/lib/search-ids";
 
 export type MotoboyListItem = {
   id: string;
@@ -38,13 +39,8 @@ export async function listMotoboys(
     where.active = false;
   }
 
-  if (query.search) {
-    where.OR = [
-      { name: { contains: query.search, mode: "insensitive" } },
-      { phone: { contains: query.search, mode: "insensitive" } },
-      { notes: { contains: query.search, mode: "insensitive" } },
-    ];
-  }
+  const matchingIds = await findMatchingIds("motoboy", query.search);
+  if (matchingIds) where.id = { in: matchingIds };
 
   const orderBy: Prisma.MotoboyOrderByWithRelationInput[] =
     query.sortBy === "phone"

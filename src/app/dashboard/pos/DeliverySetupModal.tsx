@@ -2,6 +2,9 @@
 
 import { useEffect } from "react";
 
+import { CurrencyInput } from "@/components/ui/currency-input";
+import { centsToDecimalString, decimalStringToCents } from "@/lib/currency";
+
 const currency = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
@@ -43,6 +46,9 @@ type DeliverySetupModalProps = {
   onSelectAddress: (addressId: string) => void;
   currentAddress: DeliveryAddress | null;
   isTemporaryAddress: boolean;
+  /** Pedido do WhatsApp que chegou sem taxa: destaca o campo para o atendente. */
+  feePending?: boolean;
+  onFeeChange: (deliveryFee: string) => void;
   onOpenTemporaryAddress: () => void;
   onUseRegisteredAddress: () => void;
 };
@@ -57,6 +63,8 @@ export default function DeliverySetupModal({
   onSelectAddress,
   currentAddress,
   isTemporaryAddress,
+  feePending = false,
+  onFeeChange,
   onOpenTemporaryAddress,
   onUseRegisteredAddress,
 }: DeliverySetupModalProps) {
@@ -176,9 +184,27 @@ export default function DeliverySetupModal({
                 </p>
               ) : null}
 
-              <p className="mt-3 text-sm font-semibold text-slate-900">
-                Taxa: {currency.format(Number(currentAddress.deliveryFee))}
-              </p>
+              <label className="mt-3 block text-sm font-semibold text-slate-900">
+                Taxa desta entrega (R$)
+                <CurrencyInput
+                  value={decimalStringToCents(currentAddress.deliveryFee)}
+                  onValueChange={(cents) =>
+                    onFeeChange(centsToDecimalString(cents) || "0.00")
+                  }
+                  allowZero
+                  disabled={disabled}
+                  className={`mt-1 w-full rounded-xl border bg-white px-3 py-2.5 text-sm font-normal outline-none focus:border-emerald-500 ${
+                    feePending ? "border-amber-500" : "border-slate-300"
+                  }`}
+                />
+              </label>
+
+              {feePending ? (
+                <p className="mt-2 text-xs font-semibold text-amber-700">
+                  Pedido do WhatsApp sem taxa definida. Informe o valor antes de
+                  finalizar.
+                </p>
+              ) : null}
 
               {isTemporaryAddress ? (
                 <p className="mt-2 text-xs text-blue-700">

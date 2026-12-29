@@ -8,6 +8,7 @@ import {
   type ListQueryInput,
   type PaginatedResult,
 } from "@/lib/list-query";
+import { findMatchingIds } from "@/lib/search-ids";
 
 export type FiadoBalanceFilter = "DEBT" | "CREDIT" | "ALL";
 
@@ -85,12 +86,8 @@ export async function listFiados(
     },
   };
 
-  if (query.search) {
-    where.OR = [
-      { name: { contains: query.search, mode: "insensitive" } },
-      { phone: { contains: query.search, mode: "insensitive" } },
-    ];
-  }
+  const matchingIds = await findMatchingIds("customerContact", query.search);
+  if (matchingIds) where.id = { in: matchingIds };
 
   const customers = await prisma.customer.findMany({
     where,

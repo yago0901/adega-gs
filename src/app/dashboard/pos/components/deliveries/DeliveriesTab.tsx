@@ -17,6 +17,7 @@ import {
   dispatchDelivery,
 } from "@/app/dashboard/pos/actions";
 import { printCompletedDelivery } from "@/lib/print-sale";
+import { matchesSearch } from "@/lib/search-text";
 import { pushPosToast } from "../../pos-toast";
 
 export type DeliveryOrder = {
@@ -100,6 +101,7 @@ type DeliveriesTabProps = {
   motoboys: Motoboy[];
   cashRegisterId: string;
   drafts: DeliveryDraftItem[];
+  isDraftFeePending: (draft: DeliveryDraftItem) => boolean;
   onEditDraft: (draft: DeliveryDraftItem) => void;
   onDeleteDraft: (draftId: string) => Promise<void>;
 };
@@ -108,38 +110,6 @@ const currency = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
 });
-
-function matchesCustomerSearch(
-  query: string,
-  name: string | null | undefined,
-  phone: string | null | undefined,
-) {
-  const normalizedQuery = query
-    .trim()
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-
-  if (!normalizedQuery) return true;
-
-  const normalizedName = (name ?? "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-
-  if (normalizedName.includes(normalizedQuery)) return true;
-
-  const normalizedPhone = (phone ?? "").toLowerCase();
-  if (normalizedPhone.includes(normalizedQuery)) return true;
-
-  const queryDigits = normalizedQuery.replace(/\D/g, "");
-  if (queryDigits.length > 0) {
-    const phoneDigits = (phone ?? "").replace(/\D/g, "");
-    if (phoneDigits.includes(queryDigits)) return true;
-  }
-
-  return false;
-}
 
 function describeAiPaymentPreference(raw: string | null): string | null {
   if (!raw) return null;
@@ -187,6 +157,7 @@ export function DeliveriesTab({
   motoboys,
   cashRegisterId,
   drafts,
+  isDraftFeePending,
   onEditDraft,
   onDeleteDraft,
 }: DeliveriesTabProps) {
@@ -372,11 +343,11 @@ export function DeliveriesTab({
   }
 
   const filteredDrafts = drafts.filter((draft) =>
-    matchesCustomerSearch(draftSearch, draft.customerName, draft.customerPhone),
+    matchesSearch(draftSearch, draft.customerName, draft.customerPhone),
   );
 
   const filteredDeliveries = deliveries.filter((delivery) =>
-    matchesCustomerSearch(
+    matchesSearch(
       deliverySearch,
       delivery.sale.customer?.name,
       delivery.sale.customer?.phone,
@@ -461,6 +432,11 @@ export function DeliveriesTab({
                           {draft.origin === "WHATSAPP_AI" ? (
                             <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold tracking-wide text-emerald-800 uppercase">
                               WhatsApp · IA
+                            </span>
+                          ) : null}
+                          {isDraftFeePending(draft) ? (
+                            <span className="rounded-full bg-amber-200 px-2 py-0.5 text-[10px] font-bold tracking-wide text-amber-900 uppercase">
+                              Taxa a definir
                             </span>
                           ) : null}
                           <span className="text-xs text-gray-400">

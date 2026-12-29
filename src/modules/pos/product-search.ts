@@ -663,7 +663,7 @@ export async function searchPosProducts(
     },
   };
 
-  const searchWhere = buildProductSearchWhere(query.search);
+  const searchWhere = await buildProductSearchWhere(query.search);
   if (searchWhere) {
     where.AND = [searchWhere];
   }
